@@ -1,0 +1,248 @@
+<Window x:Class="NIMODOT.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctrl="clr-namespace:NIMODOT.Controls"
+        Title="NIMODOT — Settings"
+        Width="780"
+        Height="560"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize"
+        SourceInitialized="OnSourceInitialized">
+
+    <Grid Margin="14">
+        <Grid.Effect>
+            <DropShadowEffect BlurRadius="28" ShadowDepth="8" Opacity="0.5" Color="#000000"/>
+        </Grid.Effect>
+
+        <ctrl:LiquidGlassSurface x:Name="GlassShell" GlassCornerRadius="26">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="212"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Sidebar -->
+                <Border Grid.Column="0" Background="#16FFFFFF" BorderBrush="#24FFFFFF" BorderThickness="0,0,1,0"
+                        CornerRadius="26,0,0,26" MouseLeftButtonDown="OnTitleDrag">
+                    <StackPanel Margin="16,20,16,16">
+                        <!-- Brand Header -->
+                        <StackPanel Orientation="Horizontal" Margin="4,0,0,22">
+                            <ctrl:CompanionDot x:Name="BrandNimo" Width="36" Height="36" Margin="0,0,10,0"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="NIMODOT" FontFamily="{StaticResource DisplayFont}" FontSize="17"
+                                           FontWeight="Bold" Foreground="{DynamicResource GlassTextPrimaryBrush}"/>
+                                <TextBlock Text="Liquid Glass v0.1" FontSize="10"
+                                           Foreground="{DynamicResource GlassTextSecondaryBrush}"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Button x:Name="NavAppearance" Content="Appearance" Tag="Appearance" Click="OnNavClick"
+                                Style="{StaticResource GlassPillButton}" HorizontalContentAlignment="Left" Padding="14,9" Margin="0,0,0,6"/>
+                        <Button x:Name="NavIsland" Content="Dynamic Island" Tag="Island" Click="OnNavClick"
+                                Style="{StaticResource GlassPillButton}" HorizontalContentAlignment="Left" Padding="14,9" Margin="0,0,0,6" Background="Transparent" BorderThickness="0"/>
+                        <Button x:Name="NavCompanion" Content="Companion" Tag="Companion" Click="OnNavClick"
+                                Style="{StaticResource GlassPillButton}" HorizontalContentAlignment="Left" Padding="14,9" Margin="0,0,0,6" Background="Transparent" BorderThickness="0"/>
+                        <Button x:Name="NavWidgets" Content="Desktop Widgets" Tag="Widgets" Click="OnNavClick"
+                                Style="{StaticResource GlassPillButton}" HorizontalContentAlignment="Left" Padding="14,9" Margin="0,0,0,6" Background="Transparent" BorderThickness="0"/>
+                        <Button x:Name="NavDock" Content="Custom Dock" Tag="Dock" Click="OnNavClick"
+                                Style="{StaticResource GlassPillButton}" HorizontalContentAlignment="Left" Padding="14,9" Margin="0,0,0,6" Background="Transparent" BorderThickness="0"/>
+                        <Button x:Name="NavGeneral" Content="General" Tag="General" Click="OnNavClick"
+                                Style="{StaticResource GlassPillButton}" HorizontalContentAlignment="Left" Padding="14,9" Margin="0,0,0,6" Background="Transparent" BorderThickness="0"/>
+
+                        <Border Height="1" Background="#24FFFFFF" Margin="4,16"/>
+
+                        <TextBlock x:Name="FooterStatusText" Text="Independent &amp; Free" FontSize="10.5"
+                                   Foreground="{DynamicResource GlassTextSecondaryBrush}" Margin="6,0,0,0"/>
+                        <TextBlock Text="All changes save live" FontSize="9.5"
+                                   Foreground="{DynamicResource GlassTextSecondaryBrush}" Opacity="0.7" Margin="6,2,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Right Content Pane -->
+                <Grid Grid.Column="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="54"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Bar -->
+                    <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="OnTitleDrag" Margin="24,0,18,0">
+                        <TextBlock x:Name="SectionTitle" Text="Appearance &amp; Liquid Glass" FontFamily="{StaticResource DisplayFont}"
+                                   FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource GlassTextPrimaryBrush}"
+                                   VerticalAlignment="Center"/>
+                        <Button Content="&#xE711;" Click="OnCloseClick" ToolTip="Hide to Tray"
+                                Style="{StaticResource GlassIconButton}" Width="30" Height="30" Padding="0" FontSize="11"
+                                HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <!-- Scrollable Section Content -->
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="24,4,24,22">
+                        <StackPanel>
+
+                            <!-- APPEARANCE -->
+                            <StackPanel x:Name="PageAppearance">
+                                <TextBlock Text="GLASS THEME" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource GlassAccentBrush}" Margin="0,0,0,10"/>
+                                <WrapPanel Margin="0,0,0,18">
+                                    <Button Content="Obsidian" Tag="Obsidian" Click="OnThemePick" Style="{StaticResource GlassPillButton}" Margin="0,0,8,8"/>
+                                    <Button Content="Frosted Light" Tag="FrostedLight" Click="OnThemePick" Style="{StaticResource GlassPillButton}" Margin="0,0,8,8"/>
+                                    <Button Content="Aurora" Tag="Aurora" Click="OnThemePick" Style="{StaticResource GlassPillButton}" Margin="0,0,8,8"/>
+                                    <Button Content="Crimson" Tag="Crimson" Click="OnThemePick" Style="{StaticResource GlassPillButton}" Margin="0,0,8,8"/>
+                                    <Button Content="Emerald" Tag="Emerald" Click="OnThemePick" Style="{StaticResource GlassPillButton}" Margin="0,0,8,8"/>
+                                </WrapPanel>
+
+                                <Border Background="#18FFFFFF" CornerRadius="16" Padding="16" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,4">
+                                            <TextBlock Text="Glass Tint Opacity" FontSize="13" Foreground="{DynamicResource GlassTextPrimaryBrush}"/>
+                                            <TextBlock x:Name="OpacityValueText" Text="62%" FontSize="12" HorizontalAlignment="Right" Foreground="{DynamicResource GlassTextSecondaryBrush}"/>
+                                        </Grid>
+                                        <Slider x:Name="OpacitySlider" Minimum="0.30" Maximum="0.92" TickFrequency="0.02"
+                                                Style="{StaticResource GlassSlider}" ValueChanged="OnOpacityChanged"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Background="#18FFFFFF" CornerRadius="16" Padding="16">
+                                    <StackPanel>
+                                        <CheckBox x:Name="ToggleAcrylic" Content="Enable Windows Acrylic Backdrop (Settings window)" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnSettingToggled"/>
+                                        <CheckBox x:Name="ToggleSheen" Content="Cursor-tracking Liquid Specular Sheen" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnSettingToggled"/>
+                                        <CheckBox x:Name="ToggleSpecular" Content="Refractive Edge Rim Highlights" Style="{StaticResource GlassToggleSwitch}" Click="OnSettingToggled"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- DYNAMIC ISLAND -->
+                            <StackPanel x:Name="PageIsland" Visibility="Collapsed">
+                                <Border Background="#18FFFFFF" CornerRadius="16" Padding="16" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <CheckBox x:Name="ToggleIslandEnabled" Content="Enable Dynamic Island / Notch" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnSettingToggled"/>
+                                        <CheckBox x:Name="ToggleIslandHover" Content="Auto-expand on Mouse Hover" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnSettingToggled"/>
+                                        <CheckBox x:Name="ToggleIslandClock" Content="Show Clock in Compact Pill" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnSettingToggled"/>
+                                        <CheckBox x:Name="ToggleIslandEq" Content="Show Live Media Visualizer Bars" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnSettingToggled"/>
+                                        <CheckBox x:Name="ToggleIslandStatus" Content="Show Companion Mood Subtitle" Style="{StaticResource GlassToggleSwitch}" Click="OnSettingToggled"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <TextBlock Text="ISLAND STYLE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource GlassAccentBrush}" Margin="0,4,0,10"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                                    <Button Content="Floating Pill" Tag="FloatingPill" Click="OnIslandStylePick" Style="{StaticResource GlassPillButton}" Margin="0,0,10,0"/>
+                                    <Button Content="Edge Notch (Top)" Tag="EdgeNotch" Click="OnIslandStylePick" Style="{StaticResource GlassPillButton}"/>
+                                </StackPanel>
+
+                                <Border Background="#18FFFFFF" CornerRadius="16" Padding="16">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,4">
+                                            <TextBlock Text="Top Offset (Floating Pill)" FontSize="13" Foreground="{DynamicResource GlassTextPrimaryBrush}"/>
+                                            <TextBlock x:Name="IslandOffsetText" Text="10 px" FontSize="12" HorizontalAlignment="Right" Foreground="{DynamicResource GlassTextSecondaryBrush}"/>
+                                        </Grid>
+                                        <Slider x:Name="IslandOffsetSlider" Minimum="0" Maximum="40" Style="{StaticResource GlassSlider}" ValueChanged="OnIslandOffsetChanged"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- COMPANION -->
+                            <StackPanel x:Name="PageCompanion" Visibility="Collapsed">
+                                <Border Background="#18FFFFFF" CornerRadius="16" Padding="16" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <CheckBox x:Name="ToggleCompanionEnabled" Content="Show Companion inside Island" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnSettingToggled"/>
+                                        <CheckBox x:Name="ToggleCompanionGaze" Content="Follow Mouse Cursor with Eyes" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnSettingToggled"/>
+                                        <CheckBox x:Name="ToggleCompanionMusic" Content="Bounce &amp; Dance to Music" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnSettingToggled"/>
+                                        <CheckBox x:Name="ToggleCompanionSleep" Content="Sleep Mode (zzZ)" Style="{StaticResource GlassToggleSwitch}" Click="OnSettingToggled"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Background="#18FFFFFF" CornerRadius="16" Padding="16" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="Companion Name" FontSize="12" Foreground="{DynamicResource GlassTextSecondaryBrush}" Margin="0,0,0,6"/>
+                                        <TextBox x:Name="CompanionNameBox" Background="#24FFFFFF" Foreground="{DynamicResource GlassTextPrimaryBrush}"
+                                                 CaretBrush="{DynamicResource GlassAccentBrush}" BorderBrush="#38FFFFFF" BorderThickness="1"
+                                                 Padding="10,7" FontSize="13" TextChanged="OnCompanionNameChanged"/>
+                                        <TextBlock x:Name="PetStatsText" Text="Total pets given: 0" FontSize="11" Foreground="{DynamicResource GlassTextSecondaryBrush}" Margin="0,10,0,0"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <TextBlock Text="MOOD OVERRIDE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource GlassAccentBrush}" Margin="0,0,0,8"/>
+                                <WrapPanel>
+                                    <Button Content="Auto" Tag="Auto" Click="OnMoodPick" Style="{StaticResource GlassPillButton}" Margin="0,0,8,8"/>
+                                    <Button Content="Happy" Tag="Happy" Click="OnMoodPick" Style="{StaticResource GlassPillButton}" Margin="0,0,8,8"/>
+                                    <Button Content="Focused" Tag="Focused" Click="OnMoodPick" Style="{StaticResource GlassPillButton}" Margin="0,0,8,8"/>
+                                    <Button Content="Chill" Tag="Chill" Click="OnMoodPick" Style="{StaticResource GlassPillButton}" Margin="0,0,8,8"/>
+                                    <Button Content="Sleepy" Tag="Sleepy" Click="OnMoodPick" Style="{StaticResource GlassPillButton}" Margin="0,0,8,8"/>
+                                </WrapPanel>
+                            </StackPanel>
+
+                            <!-- DESKTOP WIDGETS -->
+                            <StackPanel x:Name="PageWidgets" Visibility="Collapsed">
+                                <Border Background="#18FFFFFF" CornerRadius="16" Padding="16" Margin="0,0,0,14">
+                                    <CheckBox x:Name="ToggleWidgetsEnabled" Content="Enable Desktop Widgets Layer" Style="{StaticResource GlassToggleSwitch}" Click="OnSettingToggled"/>
+                                </Border>
+
+                                <Border Background="#18FFFFFF" CornerRadius="16" Padding="16">
+                                    <StackPanel>
+                                        <CheckBox x:Name="ToggleWidgetClock" Content="Glass Clock Widget" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnWidgetToggled" Tag="Clock"/>
+                                        <CheckBox x:Name="ToggleWidgetSystem" Content="System Pulse Widget (CPU / RAM / Power)" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnWidgetToggled" Tag="SystemPulse"/>
+                                        <CheckBox x:Name="ToggleWidgetMedia" Content="Media Deck Widget (Now Playing)" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnWidgetToggled" Tag="MediaDeck"/>
+                                        <CheckBox x:Name="ToggleWidgetNote" Content="Quick Note Scratchpad Widget" Style="{StaticResource GlassToggleSwitch}" Click="OnWidgetToggled" Tag="QuickNote"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <TextBlock Text="Tip: Drag any widget to reposition it on your desktop. Right-click a widget to lock its position."
+                                           FontSize="11" Foreground="{DynamicResource GlassTextSecondaryBrush}" TextWrapping="Wrap" Margin="4,12,0,0"/>
+                            </StackPanel>
+
+                            <!-- CUSTOM DOCK -->
+                            <StackPanel x:Name="PageDock" Visibility="Collapsed">
+                                <Border Background="#18FFFFFF" CornerRadius="16" Padding="16" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <CheckBox x:Name="ToggleDockEnabled" Content="Enable Custom Liquid Glass Dock" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnSettingToggled"/>
+                                        <CheckBox x:Name="ToggleDockMag" Content="Hover Magnification Spring Effect" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnSettingToggled"/>
+                                        <CheckBox x:Name="ToggleDockRunning" Content="Show Live Running Windows" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnSettingToggled"/>
+                                        <CheckBox x:Name="ToggleDockStatus" Content="Show Status Capsule (Battery / Mute / Clock)" Style="{StaticResource GlassToggleSwitch}" Margin="0,0,0,14" Click="OnSettingToggled"/>
+                                        <CheckBox x:Name="ToggleHideTaskbar" Content="Hide Native Windows Taskbar (auto-restores on exit)" Style="{StaticResource GlassToggleSwitch}" Click="OnSettingToggled"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Background="#18FFFFFF" CornerRadius="16" Padding="16">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,4">
+                                            <TextBlock Text="Dock Icon Size" FontSize="13" Foreground="{DynamicResource GlassTextPrimaryBrush}"/>
+                                            <TextBlock x:Name="DockSizeText" Text="44 px" FontSize="12" HorizontalAlignment="Right" Foreground="{DynamicResource GlassTextSecondaryBrush}"/>
+                                        </Grid>
+                                        <Slider x:Name="DockSizeSlider" Minimum="36" Maximum="56" Style="{StaticResource GlassSlider}" ValueChanged="OnDockSizeChanged"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Button Content="Restore Native Taskbar Now" Click="OnRestoreTaskbar" Style="{StaticResource GlassPillButton}"
+                                        HorizontalAlignment="Left" Margin="0,14,0,0"/>
+                            </StackPanel>
+
+                            <!-- GENERAL -->
+                            <StackPanel x:Name="PageGeneral" Visibility="Collapsed">
+                                <Border Background="#18FFFFFF" CornerRadius="16" Padding="16" Margin="0,0,0,14">
+                                    <CheckBox x:Name="ToggleStartup" Content="Launch NIMODOT when Windows starts" Style="{StaticResource GlassToggleSwitch}" Click="OnStartupToggled"/>
+                                </Border>
+
+                                <Border Background="#18FFFFFF" CornerRadius="16" Padding="16" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="ABOUT NIMODOT" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource GlassAccentBrush}" Margin="0,0,0,6"/>
+                                        <TextBlock Text="An independent, free, native Windows 10/11 desktop enhancement tool built from scratch in C# / .NET 8 + WPF + Win32/DWM."
+                                                   FontSize="12.5" Foreground="{DynamicResource GlassTextPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                        <TextBlock x:Name="ConfigPathText" Text="" FontSize="10.5" Foreground="{DynamicResource GlassTextSecondaryBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Reset Defaults" Click="OnResetDefaults" Style="{StaticResource GlassPillButton}" Margin="0,0,10,0"/>
+                                    <Button Content="Exit NIMODOT" Click="OnExitApp" Style="{StaticResource GlassPillButton}" Foreground="#FB7185"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Grid>
+        </ctrl:LiquidGlassSurface>
+    </Grid>
+</Window>
