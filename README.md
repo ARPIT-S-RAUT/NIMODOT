@@ -1,5 +1,8 @@
 # NIMODOT
 
+> **Direct Download (Windows 10/11 x64):** [**Download NIMODOT v0.1.0 (.exe)**](https://github.com/ARPIT-S-RAUT/NIMODOT/releases/latest/download/NIMODOT-v0.1.0-win-x64.exe) — *self-contained single file, no .NET install required!*  
+> Browse all versions on the [Releases page](https://github.com/ARPIT-S-RAUT/NIMODOT/releases).
+
 An independent, free, native Windows 10/11 desktop enhancement suite featuring:
 
 - **Liquid Glass Dynamic Island / Notch** — Spring-animated floating pill or edge-docked notch with DWM acrylic/blur backdrop, specular rim highlights, cursor-tracking caustic sheen, live media controls (GSMTC), Focus/Pomodoro timer, quick volume controls, and a drag-and-drop File Shelf.
