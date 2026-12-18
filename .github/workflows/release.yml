@@ -1,0 +1,92 @@
+name: Build & Release Windows EXE
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Determine release tag
+        id: meta
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $tag = "${{ github.event.inputs.tag }}"
+          } else {
+            $tag = "${{ github.ref_name }}"
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Publish standalone single-file EXE
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $out = "publish/win-x64"
+          dotnet publish src/NIMODOT/NIMODOT.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -o $out
+
+          $exeName = "NIMODOT-$tag-win-x64.exe"
+          Copy-Item "$out/NIMODOT.exe" "publish/$exeName" -Force
+          $hash = (Get-FileHash "publish/$exeName" -Algorithm SHA256).Hash
+          "exe_name=$exeName" >> $env:GITHUB_OUTPUT
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+        id: build
+
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: NIMODOT ${{ steps.meta.outputs.tag }}
+          draft: false
+          prerelease: false
+          make_latest: true
+          files: publish/${{ steps.build.outputs.exe_name }}
+          body: |
+            ## NIMODOT ${{ steps.meta.outputs.tag }}
+
+            Download **`${{ steps.build.outputs.exe_name }}`** below and double-click to run.
+            **No installation and no .NET Runtime required** — everything is bundled inside a single Windows 10/11 (x64) executable.
+
+            ### Quick Start
+            1. Download `${{ steps.build.outputs.exe_name }}`
+            2. Double-click to launch *(if Windows SmartScreen shows "Unknown publisher", click **More info → Run anyway** — normal for unsigned indie builds)*
+            3. Hover or click the top **Dynamic Island** pill to expand it, drag desktop widgets anywhere, or double-click the **NIMODOT** tray icon for **Settings**
+
+            ### What's Included
+            - **Liquid Glass Dynamic Island / Notch** — Floating Pill & Edge Notch styles, spring animations, live media controls (GSMTC), equalizer bars, Pomodoro Focus timer, drag-and-drop File Shelf, and system gauges
+            - **Interactive Companion (`Nimo`)** — Cursor-tracking gaze, blinking, breathing, music-reactive bouncing, high-CPU/charging mood aura, sleep mode (`zzZ`), and click/pet reactions
+            - **Desktop Widgets** — Draggable, lockable Clock, System Pulse, Media Deck, and auto-saved Quick Note
+            - **Custom Glass Dock** — Start & Search triggers, pinned launchers, live running apps with icons & hover magnification, status capsule, and optional safe auto-restoring native taskbar hide
+            - **5 Liquid Glass Themes** — Obsidian, Frosted Light, Aurora, Crimson, Emerald
+
+            ### Integrity
+            - **SHA-256 (`${{ steps.build.outputs.exe_name }}`):** `${{ steps.build.outputs.sha256 }}`
+            - **Config location:** `%AppData%\NIMODOT\settings.json`
