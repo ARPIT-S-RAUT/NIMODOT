@@ -142,18 +142,24 @@ class Database:
     def get_widgets(self) -> list[WidgetConfig]:
         with self._lock:
             rows = self._conn.execute("SELECT * FROM widgets").fetchall()
-            return [
-                WidgetConfig(
-                    id=r["id"],
-                    type=r["type"],
-                    enabled=bool(r["enabled"]),
-                    left=r["left_pos"],
-                    top=r["top_pos"],
-                    locked=bool(r["locked"]),
-                    note_text=r["note_text"],
-                )
-                for r in rows
-            ]
+            out: list[WidgetConfig] = []
+            for r in rows:
+                try:
+                    out.append(
+                        WidgetConfig(
+                            id=r["id"],
+                            type=r["type"],
+                            enabled=bool(r["enabled"]),
+                            left=r["left_pos"],
+                            top=r["top_pos"],
+                            locked=bool(r["locked"]),
+                            note_text=r["note_text"],
+                        )
+                    )
+                except Exception:
+                    # Skip unknown future widget types so downgrades/upgrades never crash
+                    continue
+            return out
 
     def upsert_widget(self, w: WidgetConfig) -> None:
         with self._lock:
