@@ -297,6 +297,69 @@ def draw_vector_icon(p: QPainter, name: str, rect: QRectF, color: QColor, stroke
         path.lineTo(cx + r * 0.82, cy + r * 0.18)
         p.drawPath(path)
 
+    elif name == "camera":
+        p.drawRoundedRect(QRectF(cx - r * 0.84, cy - r * 0.44, r * 1.68, r * 1.12), r * 0.22, r * 0.22)
+        p.drawEllipse(QPointF(cx, cy + r * 0.12), r * 0.34, r * 0.34)
+        p.drawLine(QPointF(cx - r * 0.34, cy - r * 0.44), QPointF(cx - r * 0.18, cy - r * 0.72))
+        p.drawLine(QPointF(cx - r * 0.18, cy - r * 0.72), QPointF(cx + r * 0.18, cy - r * 0.72))
+        p.drawLine(QPointF(cx + r * 0.18, cy - r * 0.72), QPointF(cx + r * 0.34, cy - r * 0.44))
+
+    elif name == "record":
+        p.drawEllipse(QPointF(cx, cy), r * 0.78, r * 0.78)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawEllipse(QPointF(cx, cy), r * 0.38, r * 0.38)
+
+    elif name == "discord":
+        # Minimal rounded game-controller/mask silhouette for Discord
+        body = QPainterPath()
+        body.addRoundedRect(QRectF(cx - r * 0.86, cy - r * 0.56, r * 1.72, r * 1.12), r * 0.46, r * 0.46)
+        p.drawPath(body)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawEllipse(QPointF(cx - r * 0.32, cy - r * 0.02), r * 0.18, r * 0.22)
+        p.drawEllipse(QPointF(cx + r * 0.32, cy - r * 0.02), r * 0.18, r * 0.22)
+
+    elif name == "mic":
+        p.drawRoundedRect(QRectF(cx - r * 0.30, cy - r * 0.78, r * 0.60, r * 0.96), r * 0.30, r * 0.30)
+        p.drawArc(QRectF(cx - r * 0.58, cy - r * 0.30, r * 1.16, r * 0.88), 0, -180 * 16)
+        p.drawLine(QPointF(cx, cy + r * 0.58), QPointF(cx, cy + r * 0.88))
+
+    elif name == "mic_off":
+        p.drawRoundedRect(QRectF(cx - r * 0.30, cy - r * 0.78, r * 0.60, r * 0.96), r * 0.30, r * 0.30)
+        p.drawArc(QRectF(cx - r * 0.58, cy - r * 0.30, r * 1.16, r * 0.88), 0, -180 * 16)
+        p.drawLine(QPointF(cx - r * 0.74, cy - r * 0.74), QPointF(cx + r * 0.74, cy + r * 0.74))
+
+    elif name == "headset":
+        p.drawArc(QRectF(cx - r * 0.76, cy - r * 0.72, r * 1.52, r * 1.44), 0, 180 * 16)
+        p.drawRoundedRect(QRectF(cx - r * 0.84, cy - r * 0.02, r * 0.34, r * 0.64), r * 0.14, r * 0.14)
+        p.drawRoundedRect(QRectF(cx + r * 0.50, cy - r * 0.02, r * 0.34, r * 0.64), r * 0.14, r * 0.14)
+
+    elif name == "headset_off":
+        p.drawArc(QRectF(cx - r * 0.76, cy - r * 0.72, r * 1.52, r * 1.44), 0, 180 * 16)
+        p.drawRoundedRect(QRectF(cx - r * 0.84, cy - r * 0.02, r * 0.34, r * 0.64), r * 0.14, r * 0.14)
+        p.drawRoundedRect(QRectF(cx + r * 0.50, cy - r * 0.02, r * 0.34, r * 0.64), r * 0.14, r * 0.14)
+        p.drawLine(QPointF(cx - r * 0.78, cy - r * 0.78), QPointF(cx + r * 0.78, cy + r * 0.78))
+
+    elif name == "wallpaper":
+        p.drawRoundedRect(QRectF(cx - r * 0.84, cy - r * 0.64, r * 1.68, r * 1.28), r * 0.20, r * 0.20)
+        p.drawLine(QPointF(cx - r * 0.72, cy + r * 0.42), QPointF(cx - r * 0.20, cy - r * 0.08))
+        p.drawLine(QPointF(cx - r * 0.20, cy - r * 0.08), QPointF(cx + r * 0.18, cy + r * 0.28))
+        p.drawLine(QPointF(cx + r * 0.18, cy + r * 0.28), QPointF(cx + r * 0.46, cy + r * 0.04))
+        p.drawLine(QPointF(cx + r * 0.46, cy + r * 0.04), QPointF(cx + r * 0.74, cy + r * 0.42))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawEllipse(QPointF(cx + r * 0.38, cy - r * 0.28), r * 0.14, r * 0.14)
+
+    elif name == "chevron_left":
+        p.drawLine(QPointF(cx + r * 0.24, cy - r * 0.52), QPointF(cx - r * 0.28, cy))
+        p.drawLine(QPointF(cx - r * 0.28, cy), QPointF(cx + r * 0.24, cy + r * 0.52))
+
+    elif name == "refresh":
+        p.drawArc(QRectF(cx - r * 0.70, cy - r * 0.70, r * 1.40, r * 1.40), 30 * 16, 285 * 16)
+        p.drawLine(QPointF(cx + r * 0.62, cy - r * 0.36), QPointF(cx + r * 0.76, cy + r * 0.02))
+        p.drawLine(QPointF(cx + r * 0.62, cy - r * 0.36), QPointF(cx + r * 0.24, cy - r * 0.34))
+
     p.restore()
 
 

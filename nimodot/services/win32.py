@@ -350,6 +350,195 @@ def set_brightness(percent: int) -> None:
     threading.Thread(target=worker, daemon=True).start()
 
 
+def list_wifi_networks() -> list[dict]:
+    """Lists available Wi-Fi networks with signal % and connected status via netsh."""
+    connected, active_ssid = get_wifi_status()
+    networks: list[dict] = []
+    seen: set[str] = set()
+    try:
+        out = subprocess.check_output(
+            ["netsh", "wlan", "show", "networks", "mode=bssid"],
+            timeout=2.5,
+            creationflags=0x08000000,
+            text=True,
+            errors="ignore",
+        )
+        cur_ssid = ""
+        cur_auth = ""
+        cur_sig = 0
+        for raw in out.splitlines():
+            line = raw.strip()
+            low = line.lower()
+            if low.startswith("ssid ") and "bssid" not in low:
+                if cur_ssid and cur_ssid not in seen:
+                    seen.add(cur_ssid)
+                    networks.append({
+                        "ssid": cur_ssid,
+                        "signal": cur_sig,
+                        "auth": cur_auth or "Open",
+                        "connected": connected and cur_ssid.lower() == active_ssid.lower(),
+                    })
+                cur_ssid = line.split(":", 1)[1].strip()
+                cur_auth = ""
+                cur_sig = 0
+            elif low.startswith("authentication"):
+                cur_auth = line.split(":", 1)[1].strip()
+            elif low.startswith("signal"):
+                s_val = line.split(":", 1)[1].strip().rstrip("%")
+                if s_val.isdigit():
+                    cur_sig = max(cur_sig, int(s_val))
+        if cur_ssid and cur_ssid not in seen:
+            networks.append({
+                "ssid": cur_ssid,
+                "signal": cur_sig,
+                "auth": cur_auth or "Open",
+                "connected": connected and cur_ssid.lower() == active_ssid.lower(),
+            })
+    except Exception:
+        pass
+    networks.sort(key=lambda n: (not n["connected"], -n["signal"], n["ssid"].lower()))
+    return networks[:12]
+
+
+def connect_wifi_network(ssid: str) -> tuple[bool, str]:
+    """Attempts to connect to a saved Wi-Fi profile via netsh."""
+    try:
+        out = subprocess.run(
+            ["netsh", "wlan", "connect", f"name={ssid}"],
+            timeout=4.0,
+            creationflags=0x08000000,
+            capture_output=True,
+            text=True,
+            errors="ignore",
+        )
+        msg = (out.stdout or out.stderr or "").strip()
+        if out.returncode == 0 and "successfully" in msg.lower():
+            return True, f"Connecting to {ssid}…"
+        return False, "Profile not saved — open Wi-Fi Settings to enter password"
+    except Exception as exc:
+        return False, str(exc)
+
+
+def list_bluetooth_devices() -> list[dict]:
+    """Lists paired / detected Bluetooth devices via Get-PnpDevice."""
+    import json
+
+    devices: list[dict] = []
+    try:
+        ps = (
+            "Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.FriendlyName -and $_.FriendlyName -notmatch 'Enumerator|Radio|Adapter|Protocol|TDI|LE Generic|Transport' } | "
+            "Select-Object FriendlyName, Status -Unique | ConvertTo-Json -Compress"
+        )
+        out = subprocess.check_output(
+            ["powershell", "-NoProfile", "-Command", ps],
+            timeout=3.5,
+            creationflags=0x08000000,
+            text=True,
+            errors="ignore",
+        ).strip()
+        if out:
+            parsed = json.loads(out)
+            if isinstance(parsed, dict):
+                parsed = [parsed]
+            for item in parsed[:12]:
+                name = str(item.get("FriendlyName") or "").strip()
+                status = str(item.get("Status") or "Unknown")
+                if name:
+                    devices.append({"name": name, "status": status, "connected": status.upper() == "OK"})
+    except Exception:
+        pass
+    devices.sort(key=lambda d: (not d["connected"], d["name"].lower()))
+    return devices
+
+
+def send_hotkey(combo: str) -> None:
+    """Sends simple keyboard shortcuts such as 'ctrl+shift+m' or 'win+alt+r'."""
+    vk_map = {
+        "ctrl": 0x11,
+        "control": 0x11,
+        "shift": 0x10,
+        "alt": 0x12,
+        "win": VK_LWIN,
+    }
+    keys = [k.strip().lower() for k in combo.split("+") if k.strip()]
+    vks: list[int] = []
+    for k in keys:
+        if k in vk_map:
+            vks.append(vk_map[k])
+        elif len(k) == 1 and k.isalnum():
+            vks.append(ord(k.upper()))
+    if not vks:
+        return
+    for vk in vks:
+        user32.keybd_event(vk, 0, 0, 0)
+    for vk in reversed(vks):
+        user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+
+
+def open_native_tray_overflow() -> None:
+    """Briefly reveals native Windows taskbar & opens Notification Area overflow (Win+B, Enter)."""
+    restore_native_taskbar()
+    tap_key_combo(VK_LWIN, 0x42)  # Win+B
+
+
+def attach_to_worker_w(child_hwnd: int) -> bool:
+    """Embeds a borderless window behind desktop icons using the Windows WorkerW layer."""
+    try:
+        progman = user32.FindWindowW("Progman", None)
+        if not progman:
+            return False
+        res = ctypes.c_size_t(0)
+        # Tell Progman to spawn the WorkerW behind Desktop icons
+        user32.SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, 0, 1000, ctypes.byref(res))
+
+        worker_target = [0]
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+
+        def enum_cb(hwnd, _lp) -> bool:
+            defview = user32.FindWindowExW(hwnd, 0, "SHELLDLL_DefView", None)
+            if defview:
+                worker_target[0] = user32.FindWindowExW(0, hwnd, "WorkerW", None)
+            return True
+
+        user32.EnumWindows(WNDENUMPROC(enum_cb), 0)
+        parent = worker_target[0] or progman
+        user32.SetParent(child_hwnd, parent)
+        return True
+    except Exception:
+        return False
+
+
+def get_background_apps() -> list[dict]:
+    """Detects common tray/background apps running right now."""
+    import psutil
+
+    wanted = {
+        "discord.exe": ("Discord", "discord"),
+        "obs64.exe": ("OBS Studio", "record"),
+        "spotify.exe": ("Spotify", "music"),
+        "steam.exe": ("Steam", "grid"),
+        "epicgameslauncher.exe": ("Epic Games", "grid"),
+        "protonvpn.client.exe": ("Proton VPN", "wifi"),
+        "protonvpn.exe": ("Proton VPN", "wifi"),
+        "utorrent.exe": ("uTorrent", "shelf"),
+        "msiafterburner.exe": ("MSI Afterburner", "fps"),
+        "brave.exe": ("Brave", "browser"),
+        "chrome.exe": ("Chrome", "browser"),
+        "code.exe": ("VS Code", "api"),
+    }
+    found: dict[str, dict] = {}
+    try:
+        for proc in psutil.process_iter(["pid", "name"]):
+            pname = (proc.info.get("name") or "").lower()
+            if pname in wanted and pname not in found:
+                label, icon = wanted[pname]
+                found[pname] = {"name": label, "icon": icon, "pid": proc.info["pid"], "exe": pname}
+    except Exception:
+        pass
+    return list(found.values())
+
+
 def is_startup_enabled() -> bool:
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY_PATH, 0, winreg.KEY_READ) as key:

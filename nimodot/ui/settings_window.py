@@ -7,6 +7,7 @@ import webbrowser
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
+    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -28,6 +29,7 @@ from ..services import win32
 from ..services.media import MediaService
 from ..services.monitor import SystemMonitorService
 from ..services.taskbar import TaskbarService
+from ..services.wallpaper import validate_mp4_wallpaper
 from .companion import NimoBotWidget
 from .controls import SegmentedControl, SettingRow, ToggleSwitch, VectorIconButton, draw_vector_icon
 from .glass import LiquidGlassPanel, build_pill_stylesheet
@@ -96,18 +98,18 @@ class NotchPreviewBanner(QWidget):
 
     def __init__(self, db: Database, monitor: SystemMonitorService | None, media: MediaService | None) -> None:
         super().__init__()
-        self.setFixedHeight(216)
+        self.setFixedHeight(236)
         self._preview_open = True
         self.island_preview = IslandContentWidget(db, monitor, media, is_preview=True) if (monitor and media) else None
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 0, 16, 10)
+        lay.setContentsMargins(12, 0, 12, 10)
         lay.setSpacing(6)
 
         if self.island_preview:
             self.preview_holder = QHBoxLayout()
             self.preview_holder.addStretch(1)
-            self.island_preview.setFixedSize(506, 166)
+            self.island_preview.setFixedSize(564, 186)
             self.island_preview.set_expanded_ui(True)
             self.preview_holder.addWidget(self.island_preview)
             self.preview_holder.addStretch(1)
@@ -132,7 +134,7 @@ class NotchPreviewBanner(QWidget):
             return
         opened = (key == "open")
         self.island_preview.set_expanded_ui(opened)
-        self.island_preview.setFixedSize(506 if opened else 264, 166 if opened else 38)
+        self.island_preview.setFixedSize(564 if opened else 232, 186 if opened else 38)
 
     def sync_settings(self, s: AppSettings) -> None:
         if self.island_preview:
@@ -181,7 +183,7 @@ class SettingsWindow(QWidget):
         self.setWindowTitle("NIMODOT — Settings")
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedSize(920, 680)
+        self.setFixedSize(940, 700)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -242,7 +244,8 @@ class SettingsWindow(QWidget):
         self.nav_buttons: list[SidebarNavButton] = []
         nav_defs = [
             ("palette", "Appearance"),
-            ("notch", "Island & Gaming"),
+            ("notch", "Island & OBS"),
+            ("wallpaper", "Live Wallpaper"),
             ("bot", "Companion"),
             ("grid", "Widgets"),
             ("dock", "Taskbar & Dock"),
@@ -277,6 +280,7 @@ class SettingsWindow(QWidget):
         self.stack = QStackedWidget()
         self.stack.addWidget(self._scroll(self._build_appearance()))
         self.stack.addWidget(self._scroll(self._build_island()))
+        self.stack.addWidget(self._scroll(self._build_wallpaper()))
         self.stack.addWidget(self._scroll(self._build_companion()))
         self.stack.addWidget(self._scroll(self._build_widgets()))
         self.stack.addWidget(self._scroll(self._build_dock()))
@@ -419,6 +423,85 @@ class SettingsWindow(QWidget):
         lay.addWidget(self._divider())
         lay.addWidget(SettingRow("Auto Game Mode", "Switch Nimo eyes on fullscreen apps & games", self.sw_game_auto))
         lay.addWidget(SettingRow("Floating FPS HUD", "Keep Gaming FPS widget pinned above games", self.sw_fps_hud))
+        lay.addWidget(self._divider())
+
+        obs_lbl = QLabel("OBS STUDIO WEBSOCKET (v5)")
+        obs_lbl.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
+        obs_lbl.setStyleSheet("color: #7A8294; letter-spacing: 0.9px; margin-top: 4px;")
+        lay.addWidget(obs_lbl)
+        obs_row = QHBoxLayout()
+        self.ed_obs_host = QLineEdit(); self.ed_obs_host.setPlaceholderText("127.0.0.1")
+        self.ed_obs_port = QLineEdit(); self.ed_obs_port.setPlaceholderText("4455"); self.ed_obs_port.setFixedWidth(74)
+        self.ed_obs_pass = QLineEdit(); self.ed_obs_pass.setPlaceholderText("Password (optional)"); self.ed_obs_pass.setEchoMode(QLineEdit.EchoMode.Password)
+        btn_obs_save = QPushButton("Save")
+        btn_obs_save.setProperty("accent", True)
+        btn_obs_save.clicked.connect(self._save_obs_discord)
+        obs_row.addWidget(self.ed_obs_host, 1)
+        obs_row.addWidget(self.ed_obs_port)
+        obs_row.addWidget(self.ed_obs_pass, 1)
+        obs_row.addWidget(btn_obs_save)
+        lay.addLayout(obs_row)
+
+        disc_lbl = QLabel("DISCORD HOTKEYS")
+        disc_lbl.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
+        disc_lbl.setStyleSheet("color: #7A8294; letter-spacing: 0.9px; margin-top: 4px;")
+        lay.addWidget(disc_lbl)
+        d_row = QHBoxLayout()
+        self.ed_disc_mute = QLineEdit(); self.ed_disc_mute.setPlaceholderText("Mute: ctrl+shift+m")
+        self.ed_disc_deaf = QLineEdit(); self.ed_disc_deaf.setPlaceholderText("Deafen: ctrl+shift+d")
+        d_save = QPushButton("Save")
+        d_save.clicked.connect(self._save_obs_discord)
+        d_row.addWidget(self.ed_disc_mute, 1)
+        d_row.addWidget(self.ed_disc_deaf, 1)
+        d_row.addWidget(d_save)
+        lay.addLayout(d_row)
+
+        lay.addStretch(1)
+        return w
+
+    def _build_wallpaper(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 10, 16)
+        lay.setSpacing(10)
+        lay.addLayout(self._header("Desktop", "Live Wallpaper"))
+        lay.addWidget(self._divider())
+
+        self.sw_wp_en = ToggleSwitch(False)
+        self.sw_wp_mute = ToggleSwitch(True)
+        self.sw_wp_pause = ToggleSwitch(True)
+        for sw in (self.sw_wp_en, self.sw_wp_mute, self.sw_wp_pause):
+            sw.toggled.connect(self._save_toggles)
+        lay.addWidget(SettingRow("Enable live wallpaper", "Plays looping .mp4 behind desktop icons (WorkerW)", self.sw_wp_en))
+        lay.addWidget(SettingRow("Mute video audio", "Keep wallpaper silent for minimal distraction", self.sw_wp_mute))
+        lay.addWidget(SettingRow("Auto-pause in fullscreen", "Frees 100% GPU & CPU while gaming", self.sw_wp_pause))
+        lay.addWidget(self._divider())
+
+        card = QFrame()
+        card.setObjectName("WpCard")
+        card.setStyleSheet("QFrame#WpCard { background: rgba(255,255,255,8); border: 1px solid rgba(255,255,255,16); border-radius: 14px; }")
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(16, 14, 16, 14)
+        cl.setSpacing(8)
+        self.lbl_wp_path = QLabel("No .mp4 selected (max 50 MB)")
+        self.lbl_wp_path.setWordWrap(True)
+        self.lbl_wp_path.setProperty("role", "muted")
+        self.lbl_wp_status = QLabel("RAM-friendly limit: .mp4 files up to 50 MB only.")
+        self.lbl_wp_status.setFont(QFont("Segoe UI Variable Text", 8))
+        self.lbl_wp_status.setStyleSheet("color: #858D9E;")
+        br_row = QHBoxLayout()
+        btn_pick = QPushButton("Choose .mp4 File")
+        btn_pick.setProperty("accent", True)
+        btn_pick.clicked.connect(self._pick_wallpaper)
+        btn_clr = QPushButton("Clear")
+        btn_clr.clicked.connect(self._clear_wallpaper)
+        br_row.addWidget(btn_pick)
+        br_row.addWidget(btn_clr)
+        br_row.addStretch(1)
+        cl.addWidget(self.lbl_wp_path)
+        cl.addWidget(self.lbl_wp_status)
+        cl.addLayout(br_row)
+        lay.addWidget(card)
         lay.addStretch(1)
         return w
 
@@ -613,6 +696,23 @@ class SettingsWindow(QWidget):
         self.sw_fps_pill.setChecked(s.island_show_fps_pill)
         self.sw_game_auto.setChecked(s.gaming_mode_auto)
         self.sw_fps_hud.setChecked(s.gaming_fps_overlay)
+        self.ed_obs_host.setText(s.obs_host)
+        self.ed_obs_port.setText(str(s.obs_port))
+        self.ed_obs_pass.setText(s.obs_password)
+        self.ed_disc_mute.setText(s.discord_mute_hotkey)
+        self.ed_disc_deaf.setText(s.discord_deafen_hotkey)
+
+        self.sw_wp_en.setChecked(s.live_wallpaper_enabled)
+        self.sw_wp_mute.setChecked(s.live_wallpaper_muted)
+        self.sw_wp_pause.setChecked(s.live_wallpaper_pause_fullscreen)
+        if s.live_wallpaper_path:
+            ok, msg = validate_mp4_wallpaper(s.live_wallpaper_path)
+            self.lbl_wp_path.setText(s.live_wallpaper_path)
+            self.lbl_wp_status.setText(msg)
+            self.lbl_wp_status.setStyleSheet(f"color: {'#34D399' if ok else '#FB7185'};")
+        else:
+            self.lbl_wp_path.setText("No .mp4 selected (max 50 MB)")
+            self.lbl_wp_status.setText("RAM-friendly limit: .mp4 files up to 50 MB only.")
 
         self.seg_mood.set_active(s.companion_mood)
         self.sw_comp_en.setChecked(s.companion_enabled)
@@ -704,6 +804,9 @@ class SettingsWindow(QWidget):
         s.island_show_fps_pill = self.sw_fps_pill.isChecked()
         s.gaming_mode_auto = self.sw_game_auto.isChecked()
         s.gaming_fps_overlay = self.sw_fps_hud.isChecked()
+        s.live_wallpaper_enabled = self.sw_wp_en.isChecked()
+        s.live_wallpaper_muted = self.sw_wp_mute.isChecked()
+        s.live_wallpaper_pause_fullscreen = self.sw_wp_pause.isChecked()
         s.companion_enabled = self.sw_comp_en.isChecked()
         s.companion_follow_cursor = self.sw_comp_gaze.isChecked()
         s.companion_react_music = self.sw_comp_music.isChecked()
@@ -712,6 +815,44 @@ class SettingsWindow(QWidget):
         s.dock_show_running_apps = self.sw_dock_run.isChecked()
         s.dock_show_status_capsule = self.sw_dock_stat.isChecked()
         s.hide_native_taskbar = self.sw_hide_tb.isChecked()
+        self._commit()
+
+    def _save_obs_discord(self) -> None:
+        self._settings.obs_host = self.ed_obs_host.text().strip() or "127.0.0.1"
+        try:
+            self._settings.obs_port = max(1024, min(65535, int(self.ed_obs_port.text().strip() or "4455")))
+        except ValueError:
+            self._settings.obs_port = 4455
+        self._settings.obs_password = self.ed_obs_pass.text()
+        self._settings.discord_mute_hotkey = self.ed_disc_mute.text().strip() or "ctrl+shift+m"
+        self._settings.discord_deafen_hotkey = self.ed_disc_deaf.text().strip() or "ctrl+shift+d"
+        self._commit()
+
+    def _pick_wallpaper(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Select MP4 Live Wallpaper (max 50 MB)", "", "MP4 Videos (*.mp4)")
+        if not path:
+            return
+        ok, msg = validate_mp4_wallpaper(path)
+        self.lbl_wp_status.setText(msg)
+        self.lbl_wp_status.setStyleSheet(f"color: {'#34D399' if ok else '#FB7185'};")
+        if ok:
+            self._settings.live_wallpaper_path = path
+            self._settings.live_wallpaper_enabled = True
+            self._loading = True
+            self.sw_wp_en.setChecked(True)
+            self._loading = False
+            self.lbl_wp_path.setText(path)
+            self._commit()
+
+    def _clear_wallpaper(self) -> None:
+        self._settings.live_wallpaper_path = ""
+        self._settings.live_wallpaper_enabled = False
+        self._loading = True
+        self.sw_wp_en.setChecked(False)
+        self._loading = False
+        self.lbl_wp_path.setText("No .mp4 selected (max 50 MB)")
+        self.lbl_wp_status.setText("Live wallpaper cleared.")
+        self.lbl_wp_status.setStyleSheet("color: #858D9E;")
         self._commit()
 
     def _toggle_widget(self, wtype: str, checked: bool) -> None:

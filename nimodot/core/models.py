@@ -58,13 +58,29 @@ class AppSettings(BaseModel):
     island_auto_expand_hover: bool = True
     island_show_clock: bool = True
     island_show_visualizer: bool = True
-    island_show_fps_pill: bool = True
+    island_show_fps_pill: bool = False
     pomodoro_minutes: int = Field(default=25, ge=1, le=120)
 
     # Gaming Mode / FPS Monitor
     gaming_mode_auto: bool = True
     gaming_fps_overlay: bool = False
     gaming_show_gpu: bool = True
+
+    # Live Wallpaper (.mp4 <= 50 MB)
+    live_wallpaper_enabled: bool = False
+    live_wallpaper_path: str = ""
+    live_wallpaper_muted: bool = True
+    live_wallpaper_pause_fullscreen: bool = True
+
+    # OBS Studio WebSocket v5
+    obs_host: str = "127.0.0.1"
+    obs_port: int = Field(default=4455, ge=1024, le=65535)
+    obs_password: str = ""
+
+    # Discord Integration
+    discord_client_id: str = ""
+    discord_mute_hotkey: str = "ctrl+shift+m"
+    discord_deafen_hotkey: str = "ctrl+shift+d"
 
     # Companion (Nimo Bot)
     companion_enabled: bool = True

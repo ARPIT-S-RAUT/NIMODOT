@@ -14,9 +14,12 @@ from .api.server import LocalApiServer
 from .core.database import Database, get_data_dir
 from .core.events import AppEventBus
 from .services import win32
+from .services.discord_svc import DiscordService
 from .services.media import MediaService
 from .services.monitor import SystemMonitorService
+from .services.obs import ObsService
 from .services.taskbar import TaskbarService
+from .services.wallpaper import LiveWallpaperWindow
 from .ui.dock import DockWindow
 from .ui.island import IslandWindow
 from .ui.settings_window import SettingsWindow
@@ -65,6 +68,10 @@ def main() -> int:
     # Forward service callbacks safely into Qt signals
     monitor = SystemMonitorService(on_update=lambda snap: bus.telemetry_updated.emit(snap))
     media = MediaService(on_update=lambda state: bus.media_updated.emit(state))
+    obs = ObsService(host=settings.obs_host, port=settings.obs_port, password=settings.obs_password)
+    discord = DiscordService(mute_hotkey=settings.discord_mute_hotkey, deafen_hotkey=settings.discord_deafen_hotkey)
+    wallpaper = LiveWallpaperWindow()
+    wallpaper.configure(settings.live_wallpaper_enabled, settings.live_wallpaper_path, settings.live_wallpaper_muted)
 
     # FastAPI local REST + WebSocket backend
     api = LocalApiServer(db=db, bus=bus, monitor=monitor, media=media, port=settings.api_port)
@@ -72,7 +79,7 @@ def main() -> int:
         api.start()
 
     # Desktop Windows
-    island = IslandWindow(db=db, monitor=monitor, media=media)
+    island = IslandWindow(db=db, monitor=monitor, media=media, obs=obs, discord=discord)
     dock = DockWindow(db=db, taskbar=taskbar, monitor=monitor)
     hub = SettingsWindow(db=db, taskbar=taskbar, api_url=api.url, monitor=monitor, media=media)
     tray = NimodotTray(api_docs_url=api.docs_url)
@@ -96,6 +103,9 @@ def main() -> int:
         dock.apply_settings(s)
         for w in widgets:
             w.apply_settings(s)
+        obs.reconfigure(s.obs_host, s.obs_port, s.obs_password)
+        discord.reconfigure(s.discord_mute_hotkey, s.discord_deafen_hotkey)
+        wallpaper.configure(s.live_wallpaper_enabled, s.live_wallpaper_path, s.live_wallpaper_muted)
         api.broadcast({"type": "settings", "data": s.model_dump()})
 
     def show_hub() -> None:
@@ -110,6 +120,7 @@ def main() -> int:
     def on_telemetry(snap) -> None:
         island.update_telemetry(snap)
         dock.update_telemetry(snap)
+        wallpaper.set_fullscreen_pause(snap.fullscreen_app, db.load_settings().live_wallpaper_pause_fullscreen)
         for w in widgets:
             w.update_telemetry(snap)
         api.broadcast({"type": "telemetry", "data": snap.model_dump()})
@@ -126,6 +137,9 @@ def main() -> int:
     def shutdown() -> None:
         monitor.stop()
         media.stop()
+        obs.stop()
+        discord.stop()
+        wallpaper.stop_wallpaper()
         api.stop()
         taskbar.shutdown()
         db.close()
@@ -135,6 +149,8 @@ def main() -> int:
 
     # Wire Signals
     bus.settings_changed.connect(apply_all_settings)
+    obs.state_changed.connect(island.update_obs)
+    discord.state_changed.connect(island.update_discord)
     bus.telemetry_updated.connect(on_telemetry)
     bus.media_updated.connect(on_media)
     bus.shelf_changed.connect(island.refresh_shelf)
@@ -146,8 +162,10 @@ def main() -> int:
     bus.quit_requested.connect(shutdown)
 
     island.open_settings_requested.connect(show_hub)
+    island.settings_changed.connect(lambda s: bus.settings_changed.emit(s))
     dock.open_settings_requested.connect(show_hub)
     dock.settings_changed.connect(lambda s: bus.settings_changed.emit(s))
+    dock.exit_requested.connect(shutdown)
     hub.settings_updated.connect(lambda s: bus.settings_changed.emit(s))
     hub.widgets_updated.connect(build_widgets)
     hub.pinned_apps_updated.connect(dock.rebuild_pinned)
