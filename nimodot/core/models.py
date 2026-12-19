@@ -20,6 +20,7 @@ ThemeId = Literal[
 IslandStyle = Literal["floating_pill", "edge_notch"]
 CompanionMood = Literal["auto", "happy", "focused", "gaming", "chill", "sleepy"]
 WidgetType = Literal["clock", "system_pulse", "media_deck", "quick_note", "gaming_fps", "focus_ring", "week_calendar"]
+VisualizerTheme = Literal["bars", "wave", "mirror", "dots", "orbit"]
 
 
 class WidgetConfig(BaseModel):
@@ -58,7 +59,9 @@ class AppSettings(BaseModel):
     island_auto_expand_hover: bool = True
     island_show_clock: bool = True
     island_show_visualizer: bool = True
+    visualizer_theme: VisualizerTheme = "bars"
     island_show_fps_pill: bool = False
+    media_cover_glow: bool = True
     pomodoro_minutes: int = Field(default=25, ge=1, le=120)
 
     # Gaming Mode / FPS Monitor
@@ -72,15 +75,16 @@ class AppSettings(BaseModel):
     live_wallpaper_muted: bool = True
     live_wallpaper_pause_fullscreen: bool = True
 
-    # OBS Studio WebSocket v5
-    obs_host: str = "127.0.0.1"
-    obs_port: int = Field(default=4455, ge=1024, le=65535)
-    obs_password: str = ""
+    # Capture (Screenshot & Screen Recording)
+    capture_directory: str = ""  # Empty defaults to ~/Videos/Captures
 
     # Discord Integration
     discord_client_id: str = ""
     discord_mute_hotkey: str = "ctrl+shift+m"
     discord_deafen_hotkey: str = "ctrl+shift+d"
+
+    # Update Checker
+    check_updates_automatically: bool = True
 
     # Companion (Nimo Bot)
     companion_enabled: bool = True
@@ -140,6 +144,10 @@ class MediaState(BaseModel):
     title: str = "Nothing playing"
     artist: str = "Play Spotify, YouTube or any media app"
     source_app: str = ""
+    cover_color: str = ""  # Dominant hex color extracted from album art
+    position_s: float = 0.0
+    duration_s: float = 0.0
+    thumbnail_path: str = ""  # Cached local PNG path (not serialized as huge base64)
 
 
 class ShelfItem(BaseModel):

@@ -41,6 +41,7 @@ class LiquidGlassPanel(QWidget):
         self._cursor_pos = QPointF(-1000, -1000)
         self._hovered = False
         self._rgb_phase = 0.0
+        self._dynamic_glow: QColor | None = None
 
         self._rgb_timer = QTimer(self)
         self._rgb_timer.setInterval(50)
@@ -76,6 +77,15 @@ class LiquidGlassPanel(QWidget):
             self._notch_top = notch_top
         if pure_oled is not None:
             self._pure_oled = pure_oled
+        self.update()
+
+    def set_dynamic_glow(self, hex_color: str | None) -> None:
+        """Sets an optional album-cover dominant glow color (pass None/empty to clear)."""
+        if hex_color:
+            c = QColor(hex_color)
+            self._dynamic_glow = c if c.isValid() else None
+        else:
+            self._dynamic_glow = None
         self.update()
 
     def _tick_rgb(self) -> None:
@@ -154,9 +164,17 @@ class LiquidGlassPanel(QWidget):
         painter.save()
         painter.setClipPath(path)
 
-        # Delicate warm/accent bottom edge reflection (subtle OLED glass depth)
-        accent = rgb_chroma_color(self._rgb_phase, 0.85, 1.0) if t.is_rgb else QColor(t.accent_hex)
-        if t.category == "Gaming" or t.is_rgb:
+        # Delicate warm/accent/album-cover bottom edge reflection (subtle OLED glass depth)
+        accent = self._dynamic_glow if self._dynamic_glow is not None else (
+            rgb_chroma_color(self._rgb_phase, 0.85, 1.0) if t.is_rgb else QColor(t.accent_hex)
+        )
+        if self._dynamic_glow is not None:
+            glow = QRadialGradient(QPointF(rect.center().x(), rect.bottom()), rect.width() * 0.72)
+            glow.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 86))
+            glow.setColorAt(0.55, QColor(accent.red(), accent.green(), accent.blue(), 26))
+            glow.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 0))
+            painter.fillRect(rect, glow)
+        elif t.category == "Gaming" or t.is_rgb:
             glow = QRadialGradient(QPointF(rect.center().x(), rect.bottom()), rect.width() * 0.65)
             glow.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 46))
             glow.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 0))
@@ -181,7 +199,12 @@ class LiquidGlassPanel(QWidget):
 
         # Razor-thin 1px hairline border
         if self._enable_specular:
-            if t.is_rgb:
+            if self._dynamic_glow is not None:
+                rim = QLinearGradient(rect.topLeft(), rect.bottomRight())
+                rim.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 175))
+                rim.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 70))
+                painter.setPen(QPen(rim, 1.25))
+            elif t.is_rgb:
                 rim = QLinearGradient(rect.topLeft(), rect.bottomRight())
                 rim.setColorAt(0.0, rgb_chroma_color(self._rgb_phase, 0.9, 1.0, 170))
                 rim.setColorAt(1.0, rgb_chroma_color(self._rgb_phase + 0.35, 0.9, 1.0, 120))

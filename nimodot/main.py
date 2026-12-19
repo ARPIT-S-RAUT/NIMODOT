@@ -17,8 +17,8 @@ from .services import win32
 from .services.discord_svc import DiscordService
 from .services.media import MediaService
 from .services.monitor import SystemMonitorService
-from .services.obs import ObsService
 from .services.taskbar import TaskbarService
+from .services.updater import UpdateChecker
 from .services.wallpaper import LiveWallpaperWindow
 from .ui.dock import DockWindow
 from .ui.island import IslandWindow
@@ -68,8 +68,8 @@ def main() -> int:
     # Forward service callbacks safely into Qt signals
     monitor = SystemMonitorService(on_update=lambda snap: bus.telemetry_updated.emit(snap))
     media = MediaService(on_update=lambda state: bus.media_updated.emit(state))
-    obs = ObsService(host=settings.obs_host, port=settings.obs_port, password=settings.obs_password)
     discord = DiscordService(mute_hotkey=settings.discord_mute_hotkey, deafen_hotkey=settings.discord_deafen_hotkey)
+    updater = UpdateChecker(auto_check=settings.check_updates_automatically)
     wallpaper = LiveWallpaperWindow()
     wallpaper.configure(settings.live_wallpaper_enabled, settings.live_wallpaper_path, settings.live_wallpaper_muted)
 
@@ -79,7 +79,7 @@ def main() -> int:
         api.start()
 
     # Desktop Windows
-    island = IslandWindow(db=db, monitor=monitor, media=media, obs=obs, discord=discord)
+    island = IslandWindow(db=db, monitor=monitor, media=media, discord=discord)
     dock = DockWindow(db=db, taskbar=taskbar, monitor=monitor)
     hub = SettingsWindow(db=db, taskbar=taskbar, api_url=api.url, monitor=monitor, media=media)
     tray = NimodotTray(api_docs_url=api.docs_url)
@@ -103,7 +103,6 @@ def main() -> int:
         dock.apply_settings(s)
         for w in widgets:
             w.apply_settings(s)
-        obs.reconfigure(s.obs_host, s.obs_port, s.obs_password)
         discord.reconfigure(s.discord_mute_hotkey, s.discord_deafen_hotkey)
         wallpaper.configure(s.live_wallpaper_enabled, s.live_wallpaper_path, s.live_wallpaper_muted)
         api.broadcast({"type": "settings", "data": s.model_dump()})
@@ -137,8 +136,8 @@ def main() -> int:
     def shutdown() -> None:
         monitor.stop()
         media.stop()
-        obs.stop()
         discord.stop()
+        updater.stop()
         wallpaper.stop_wallpaper()
         api.stop()
         taskbar.shutdown()
@@ -147,10 +146,22 @@ def main() -> int:
         tray.hide()
         app.quit()
 
+    def on_update_available(info) -> None:
+        hub.show_update_available(info)
+        island.show_toast(f"Update v{info.version} ready!")
+        tray.showMessage(
+            f"NIMODOT v{info.version} Available!",
+            "Open Settings → API & Updates to download the latest release.",
+            tray.MessageIcon.NoIcon,
+            4500,
+        )
+
     # Wire Signals
     bus.settings_changed.connect(apply_all_settings)
-    obs.state_changed.connect(island.update_obs)
     discord.state_changed.connect(island.update_discord)
+    updater.update_available.connect(on_update_available)
+    updater.up_to_date.connect(hub.show_up_to_date)
+    hub.check_updates_requested.connect(updater.check_async)
     bus.telemetry_updated.connect(on_telemetry)
     bus.media_updated.connect(on_media)
     bus.shelf_changed.connect(island.refresh_shelf)

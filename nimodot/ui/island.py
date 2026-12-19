@@ -1,14 +1,16 @@
-"""OLED Liquid Glass Dynamic Island / Concave Notch with larger vector icons, OBS/Capture, Discord & FPS toggle."""
+"""OLED Liquid Glass Dynamic Island / Notch with REAL GSMTC album art, cover glow, 5 visualizer themes, Capture (no OBS), Discord & FPS toggle."""
 from __future__ import annotations
 
+import math
 import os
 import random
 import time
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -26,59 +28,171 @@ from ..services import win32
 from ..services.discord_svc import DiscordService, DiscordState
 from ..services.media import MediaService
 from ..services.monitor import SystemMonitorService
-from ..services.obs import ObsService, ObsState
 from .companion import NimoBotWidget
 from .controls import ToggleSwitch, VectorIconButton, draw_vector_icon
 from .glass import LiquidGlassPanel, build_pill_stylesheet
 
+VIZ_THEMES = ("bars", "wave", "mirror", "dots", "orbit")
+VIZ_LABELS = {
+    "bars": "Bars",
+    "wave": "Wave",
+    "mirror": "Mirror",
+    "dots": "Dots",
+    "orbit": "Orbit",
+}
 
-class MiniEqualizer(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+
+def default_capture_dir() -> Path:
+    return Path.home() / "Videos" / "Captures"
+
+
+def _fmt_time(sec: float) -> str:
+    sec = max(0, int(sec))
+    m, s = divmod(sec, 60)
+    return f"{m}:{s:02d}"
+
+
+class MusicVisualizer(QWidget):
+    """5 selectable animated music visualizer themes (bars, wave, mirror, dots, orbit)."""
+
+    def __init__(self, width: int = 26, height: int = 16, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setFixedSize(16, 14)
-        self._bars = [0.35, 0.85, 0.50, 0.75]
+        self.setFixedSize(width, height)
+        self._bars = [0.35, 0.85, 0.50, 0.90, 0.42]
+        self._phase = 0.0
+        self._theme = "bars"
         self._color = QColor("#FFFFFF")
         self._active = False
         self._timer = QTimer(self)
-        self._timer.setInterval(110)
+        self._timer.setInterval(75)
         self._timer.timeout.connect(self._step)
         self._timer.start()
 
-    def set_state(self, active: bool, color_hex: str = "#FFFFFF") -> None:
+    def set_state(self, active: bool, color_hex: str = "#FFFFFF", theme: str = "bars") -> None:
         self._active = active
-        self._color = QColor(color_hex)
+        c = QColor(color_hex)
+        self._color = c if c.isValid() else QColor("#FFFFFF")
+        self._theme = theme if theme in VIZ_THEMES else "bars"
         self.setVisible(active)
+        self.update()
 
     def _step(self) -> None:
-        if self._active:
-            self._bars = [random.uniform(0.24, 1.0) for _ in range(4)]
-            self.update()
+        if not self._active:
+            return
+        self._phase += 0.42
+        self._bars = [random.uniform(0.22, 1.0) for _ in range(5)]
+        self.update()
 
     def paintEvent(self, _e) -> None:
         if not self._active:
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(self._color)
-        for i, v in enumerate(self._bars):
-            bh = max(3.0, v * (self.height() - 2))
-            p.drawRoundedRect(QRectF(i * 4.0 + 0.5, (self.height() - bh) / 2.0, 2.4, bh), 1.2, 1.2)
+        w, h = float(self.width()), float(self.height())
+        cy = h / 2.0
+
+        if self._theme == "bars":
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(self._color)
+            n = 5
+            step = w / n
+            bw = max(2.2, step * 0.58)
+            for i, v in enumerate(self._bars):
+                bh = max(3.0, v * (h - 2))
+                p.drawRoundedRect(QRectF(i * step + (step - bw) / 2, h - bh - 1, bw, bh), bw / 2, bw / 2)
+
+        elif self._theme == "mirror":
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(self._color)
+            n = 5
+            step = w / n
+            bw = max(2.2, step * 0.58)
+            for i, v in enumerate(self._bars):
+                bh = max(3.0, v * (h - 2))
+                p.drawRoundedRect(QRectF(i * step + (step - bw) / 2, cy - bh / 2, bw, bh), bw / 2, bw / 2)
+
+        elif self._theme == "wave":
+            path = QPainterPath()
+            for i in range(int(w)):
+                x = float(i)
+                y = cy + math.sin(i * 0.42 + self._phase) * (h * 0.34)
+                path.moveTo(x, y) if i == 0 else path.lineTo(x, y)
+            p.setPen(QPen(self._color, 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawPath(path)
+
+        elif self._theme == "dots":
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(self._color)
+            n = 5
+            step = w / n
+            for i in range(n):
+                y = cy + math.sin(self._phase + i * 0.9) * (h * 0.28)
+                r = 2.0 + 0.9 * (0.5 + 0.5 * math.sin(self._phase + i * 0.9))
+                p.drawEllipse(QPointF(i * step + step / 2, y), r, r)
+
+        elif self._theme == "orbit":
+            cx = w / 2.0
+            rad_max = min(w, h) * 0.44
+            for i in range(3):
+                r = max(2.0, ((self._phase * 0.4 + i / 3.0) % 1.0) * rad_max)
+                alpha = int((1.0 - (r / rad_max)) * 230)
+                c = QColor(self._color.red(), self._color.green(), self._color.blue(), max(30, alpha))
+                p.setPen(QPen(c, 1.5))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawEllipse(QPointF(cx, cy), r, r)
 
 
 class AlbumArtTile(QWidget):
-    def __init__(self, size: int = 56, parent: QWidget | None = None) -> None:
+    """Crisp rounded album cover art widget (falls back to minimal monochrome note icon)."""
+
+    def __init__(self, size: int = 56, radius: float = 12.0, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setFixedSize(size, size)
+        self._radius = radius
+        self._pixmap: QPixmap | None = None
+        self._glow = QColor("#FFFFFF")
+
+    def set_cover(self, path: str, glow_hex: str = "") -> None:
+        if path and Path(path).exists():
+            pm = QPixmap(path)
+            self._pixmap = pm if not pm.isNull() else None
+        else:
+            self._pixmap = None
+        if glow_hex:
+            c = QColor(glow_hex)
+            if c.isValid():
+                self._glow = c
+        self.update()
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setBrush(QColor(22, 24, 30, 235))
-        p.setPen(QPen(QColor(255, 255, 255, 24), 1.0))
-        p.drawRoundedRect(r, 12, 12)
-        draw_vector_icon(p, "music", QRectF(r.center().x() - 12, r.center().y() - 12, 24, 24), QColor(125, 132, 148), stroke=1.7)
+        clip = QPainterPath()
+        clip.addRoundedRect(r, self._radius, self._radius)
+
+        if self._pixmap and not self._pixmap.isNull():
+            p.save()
+            p.setClipPath(clip)
+            scaled = self._pixmap.scaled(
+                self.size(),
+                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            sx = (scaled.width() - self.width()) // 2
+            sy = (scaled.height() - self.height()) // 2
+            p.drawPixmap(0, 0, scaled, max(0, sx), max(0, sy), self.width(), self.height())
+            p.restore()
+            p.setPen(QPen(QColor(255, 255, 255, 48), 1.0))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(clip)
+        else:
+            p.setBrush(QColor(22, 24, 30, 235))
+            p.setPen(QPen(QColor(255, 255, 255, 24), 1.0))
+            p.drawPath(clip)
+            icon_s = max(12.0, min(r.width(), r.height()) * 0.44)
+            draw_vector_icon(p, "music", QRectF(r.center().x() - icon_s / 2, r.center().y() - icon_s / 2, icon_s, icon_s), QColor(135, 142, 158), stroke=1.6)
 
 
 class SeekBarVisual(QWidget):
@@ -86,22 +200,17 @@ class SeekBarVisual(QWidget):
         super().__init__(parent)
         self.setFixedHeight(14)
         self._progress = 0.0
-        self._active = False
-        self._timer = QTimer(self)
-        self._timer.setInterval(250)
-        self._timer.timeout.connect(self._tick)
-        self._timer.start()
+        self._color = QColor("#F4F6FA")
 
-    def set_playing(self, playing: bool) -> None:
-        self._active = playing
-        if not playing:
-            self._progress = 0.0
+    def set_progress(self, pos_s: float, dur_s: float, color_hex: str = "") -> None:
+        self._progress = max(0.0, min(1.0, pos_s / dur_s)) if dur_s > 0 else 0.0
+        if color_hex:
+            c = QColor(color_hex)
+            if c.isValid():
+                self._color = c
+        else:
+            self._color = QColor("#F4F6FA")
         self.update()
-
-    def _tick(self) -> None:
-        if self._active:
-            self._progress = (self._progress + 0.008) % 1.0
-            self.update()
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
@@ -112,7 +221,7 @@ class SeekBarVisual(QWidget):
         p.drawLine(QPointF(2, cy), QPointF(w - 2, cy))
         px = 2 + (w - 4) * self._progress
         if self._progress > 0.005:
-            p.setPen(QPen(QColor("#F4F6FA"), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.setPen(QPen(self._color, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             p.drawLine(QPointF(2, cy), QPointF(px, cy))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor("#FFFFFF"))
@@ -162,7 +271,6 @@ class IslandContentWidget(QWidget):
         db: Database,
         monitor: SystemMonitorService,
         media: MediaService,
-        obs: ObsService | None = None,
         discord: DiscordService | None = None,
         is_preview: bool = False,
     ) -> None:
@@ -170,7 +278,6 @@ class IslandContentWidget(QWidget):
         self.db = db
         self.monitor = monitor
         self.media = media
-        self.obs = obs
         self.discord = discord
         self.is_preview = is_preview
         self._settings = db.load_settings()
@@ -178,8 +285,8 @@ class IslandContentWidget(QWidget):
         self._toast_text = ""
         self._focus_secs = self._settings.pomodoro_minutes * 60
         self._focus_running = False
-        self._obs_state = ObsState()
         self._discord_state = DiscordState()
+        self._last_media = MediaState()
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -220,20 +327,25 @@ class IslandContentWidget(QWidget):
         self.compact_view = QWidget()
         r = QHBoxLayout(self.compact_view)
         r.setContentsMargins(2, 0, 2, 0)
-        r.setSpacing(8)
+        r.setSpacing(7)
 
         self.nimo_compact = NimoBotWidget(size=28)
         self.nimo_compact.petted.connect(self._on_pet)
         r.addWidget(self.nimo_compact)
+
+        # Tiny real album cover shown in compact pill when media plays!
+        self.compact_cover = AlbumArtTile(size=22, radius=6.0)
+        self.compact_cover.setVisible(False)
+        r.addWidget(self.compact_cover)
 
         self.compact_title = QLabel("")
         self.compact_title.setFont(QFont("Segoe UI Variable Text", 9, QFont.Weight.DemiBold))
         self.compact_title.setStyleSheet("color: #F2F4F8;")
         r.addWidget(self.compact_title, 1)
 
-        self.mini_eq = MiniEqualizer()
-        self.mini_eq.setVisible(False)
-        r.addWidget(self.mini_eq)
+        self.mini_viz = MusicVisualizer(width=24, height=16)
+        self.mini_viz.setVisible(False)
+        r.addWidget(self.mini_viz)
 
         self.fps_chip = QLabel("144")
         self.fps_chip.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
@@ -256,7 +368,6 @@ class IslandContentWidget(QWidget):
         col.setContentsMargins(4, 2, 4, 4)
         col.setSpacing(6)
 
-        # LARGER crisp monochrome vector icon strip (32x32 buttons, 17px glyphs!)
         strip = QHBoxLayout()
         strip.setContentsMargins(2, 0, 2, 0)
         strip.setSpacing(4)
@@ -264,8 +375,8 @@ class IslandContentWidget(QWidget):
 
         self.tab_buttons: list[VectorIconButton] = []
         for idx, (icon_name, tip) in enumerate((
-            ("music", "Media"),
-            ("record", "Capture & OBS Studio"),
+            ("music", "Media Player"),
+            ("camera", "Screenshot & Screen Recording"),
             ("discord", "Discord Voice"),
             ("fps", "Gaming FPS Monitor"),
             ("focus", "Focus Timer"),
@@ -304,7 +415,7 @@ class IslandContentWidget(QWidget):
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self._page_media())
-        self.stack.addWidget(self._page_obs())
+        self.stack.addWidget(self._page_capture())
         self.stack.addWidget(self._page_discord())
         self.stack.addWidget(self._page_fps())
         self.stack.addWidget(self._page_focus())
@@ -322,15 +433,30 @@ class IslandContentWidget(QWidget):
         col.setSpacing(8)
         row = QHBoxLayout()
         row.setSpacing(14)
-        row.addWidget(AlbumArtTile(size=56))
+
+        self.exp_cover = AlbumArtTile(size=58, radius=13.0)
+        row.addWidget(self.exp_cover)
+
         meta = QVBoxLayout()
         meta.setSpacing(2)
+        src_row = QHBoxLayout()
+        self.m_source = QLabel("MEDIA")
+        self.m_source.setProperty("role", "accent")
+        self.m_source.setFont(QFont("Segoe UI Variable Text", 7, QFont.Weight.Bold))
+        src_row.addWidget(self.m_source)
+        src_row.addStretch(1)
+        self.exp_viz = MusicVisualizer(width=28, height=14)
+        self.exp_viz.setVisible(False)
+        src_row.addWidget(self.exp_viz)
+        meta.addLayout(src_row)
+
         self.m_title = QLabel("Nothing playing")
         self.m_title.setFont(QFont("Segoe UI Variable Text", 11, QFont.Weight.DemiBold))
-        self.m_artist = QLabel("Play music or video")
+        self.m_artist = QLabel("Play Spotify, YouTube or any media app")
         self.m_artist.setProperty("role", "muted")
         self.m_artist.setFont(QFont("Segoe UI Variable Text", 9))
-        meta.addStretch(1); meta.addWidget(self.m_title); meta.addWidget(self.m_artist); meta.addStretch(1)
+        meta.addWidget(self.m_title)
+        meta.addWidget(self.m_artist)
         row.addLayout(meta, 1)
 
         ctrl = QHBoxLayout()
@@ -348,9 +474,11 @@ class IslandContentWidget(QWidget):
 
         self.seek_bar = SeekBarVisual()
         col.addWidget(self.seek_bar)
+
         bot = QHBoxLayout()
-        t0 = QLabel("0:00"); t0.setProperty("role", "muted"); t0.setFont(QFont("Consolas", 8))
-        bot.addWidget(t0); bot.addStretch(1)
+        self.t_pos = QLabel("0:00"); self.t_pos.setProperty("role", "muted"); self.t_pos.setFont(QFont("Consolas", 8))
+        bot.addWidget(self.t_pos)
+        bot.addStretch(1)
         self.b_mute = VectorIconButton("volume", size=20, icon_size=13, color="#B0B7C5")
         self.b_mute.clicked.connect(self.monitor.toggle_mute)
         bot.addWidget(self.b_mute)
@@ -363,106 +491,106 @@ class IslandContentWidget(QWidget):
         b_vu.clicked.connect(lambda: self.monitor.step_volume(4))
         bot.addWidget(b_vu)
         bot.addStretch(1)
-        t1 = QLabel("-0:00"); t1.setProperty("role", "muted"); t1.setFont(QFont("Consolas", 8))
-        bot.addWidget(t1)
+
+        # Quick visualizer theme cycle pill right inside Media tab!
+        self.b_viz_cycle = QPushButton(VIZ_LABELS.get(self._settings.visualizer_theme, "Bars"))
+        self.b_viz_cycle.setToolTip("Cycle music visualizer theme (Bars / Wave / Mirror / Dots / Orbit)")
+        self.b_viz_cycle.setStyleSheet("padding: 1px 8px; font-size: 9px; border-radius: 8px;")
+        self.b_viz_cycle.clicked.connect(self._cycle_viz_theme)
+        bot.addWidget(self.b_viz_cycle)
+        bot.addSpacing(6)
+
+        self.t_rem = QLabel("-0:00"); self.t_rem.setProperty("role", "muted"); self.t_rem.setFont(QFont("Consolas", 8))
+        bot.addWidget(self.t_rem)
         col.addLayout(bot)
         return w
 
-    def _page_obs(self) -> QWidget:
-        """Screenshot, quick screen recording, and live OBS Studio WebSocket controls."""
+    def _page_capture(self) -> QWidget:
+        """Simple native Windows Screenshot & Screen Recording with custom save directory (no OBS)."""
         w = QWidget()
         col = QVBoxLayout(w)
         col.setContentsMargins(8, 6, 8, 4)
         col.setSpacing(10)
 
         top = QHBoxLayout()
-        tag = QLabel("CAPTURE & OBS STUDIO")
+        tag = QLabel("CAPTURE")
         tag.setProperty("role", "accent")
         tag.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
-        self.obs_status_lbl = QLabel("OBS Offline · Game Bar ready")
-        self.obs_status_lbl.setProperty("role", "muted")
-        self.obs_status_lbl.setFont(QFont("Segoe UI Variable Text", 8))
+        self.cap_dir_lbl = QLabel(str(self._get_capture_dir()))
+        self.cap_dir_lbl.setProperty("role", "muted")
+        self.cap_dir_lbl.setFont(QFont("Segoe UI Variable Text", 8))
         top.addWidget(tag)
         top.addStretch(1)
-        top.addWidget(self.obs_status_lbl)
+        top.addWidget(self.cap_dir_lbl)
         col.addLayout(top)
 
         btns = QHBoxLayout()
         btns.setSpacing(8)
 
-        b_shot = QPushButton("  Screenshot")
+        b_shot = QPushButton("Screenshot")
         b_shot.setFixedHeight(42)
         b_shot.setCursor(Qt.CursorShape.PointingHandCursor)
-        b_shot.setStyleSheet("background: rgba(255,255,255,16); border: 1px solid rgba(255,255,255,26); border-radius: 12px; font-weight: 600;")
+        b_shot.setStyleSheet("background: #F2F4F8; color: #0B0D12; border-radius: 12px; font-weight: 700; border: none;")
         b_shot.clicked.connect(self._take_screenshot)
         btns.addWidget(b_shot, 1)
 
-        self.b_obs_rec = QPushButton("  Record")
-        self.b_obs_rec.setFixedHeight(42)
-        self.b_obs_rec.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.b_obs_rec.setStyleSheet("background: rgba(255,255,255,16); border: 1px solid rgba(255,255,255,26); border-radius: 12px; font-weight: 600;")
-        self.b_obs_rec.clicked.connect(self._toggle_record)
-        btns.addWidget(self.b_obs_rec, 1)
+        b_snip = QPushButton("Snip Area")
+        b_snip.setFixedHeight(42)
+        b_snip.setCursor(Qt.CursorShape.PointingHandCursor)
+        b_snip.setStyleSheet("background: rgba(255,255,255,16); border: 1px solid rgba(255,255,255,26); border-radius: 12px; font-weight: 600;")
+        b_snip.clicked.connect(lambda: (win32.send_hotkey("win+shift+s"), self.show_toast("Snipping Tool")))
+        btns.addWidget(b_snip, 1)
 
-        self.b_obs_stream = QPushButton("  Stream")
-        self.b_obs_stream.setFixedHeight(42)
-        self.b_obs_stream.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.b_obs_stream.setStyleSheet("background: rgba(255,255,255,16); border: 1px solid rgba(255,255,255,26); border-radius: 12px; font-weight: 600;")
-        self.b_obs_stream.clicked.connect(self._toggle_obs_stream)
-        btns.addWidget(self.b_obs_stream, 1)
-
-        self.b_obs_mic = VectorIconButton("mic", size=42, icon_size=18, color="#FFFFFF", fill_bg="rgba(255,255,255,16)", radius=12)
-        self.b_obs_mic.setToolTip("Toggle OBS Mic Mute")
-        self.b_obs_mic.clicked.connect(self._toggle_obs_mic)
-        btns.addWidget(self.b_obs_mic)
+        b_rec = QPushButton("Record Screen")
+        b_rec.setFixedHeight(42)
+        b_rec.setCursor(Qt.CursorShape.PointingHandCursor)
+        b_rec.setStyleSheet("background: rgba(255,255,255,16); border: 1px solid rgba(255,255,255,26); border-radius: 12px; font-weight: 600;")
+        b_rec.clicked.connect(lambda: (win32.send_hotkey("win+alt+r"), self.show_toast("Recording toggled")))
+        btns.addWidget(b_rec, 1)
         col.addLayout(btns)
 
-        self.obs_info_lbl = QLabel("Saves screenshots to Pictures\\NIMODOT · Connect OBS on ws://127.0.0.1:4455")
-        self.obs_info_lbl.setProperty("role", "muted")
-        self.obs_info_lbl.setFont(QFont("Segoe UI Variable Text", 8))
-        col.addWidget(self.obs_info_lbl)
+        bot = QHBoxLayout()
+        b_open = QPushButton("Open Folder")
+        b_open.setStyleSheet("padding: 5px 12px; font-size: 10px; border-radius: 9px;")
+        b_open.clicked.connect(self._open_capture_dir)
+        b_pick = QPushButton("Change Folder")
+        b_pick.setStyleSheet("padding: 5px 12px; font-size: 10px; border-radius: 9px;")
+        b_pick.clicked.connect(self._pick_capture_dir)
+        bot.addWidget(b_open)
+        bot.addWidget(b_pick)
+        bot.addStretch(1)
+        hint = QLabel("Win+Shift+S · Win+Alt+R")
+        hint.setProperty("role", "muted")
+        hint.setFont(QFont("Segoe UI Variable Text", 8))
+        bot.addWidget(hint)
+        col.addLayout(bot)
         col.addStretch(1)
         return w
 
     def _page_discord(self) -> QWidget:
-        """Discord voice control slide with active server/channel info."""
         w = QWidget()
         col = QVBoxLayout(w)
         col.setContentsMargins(8, 6, 8, 4)
         col.setSpacing(10)
-
         top = QHBoxLayout()
         tag = QLabel("DISCORD")
         tag.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
         tag.setStyleSheet("color: #818CF8; letter-spacing: 0.9px;")
-        self.disc_badge = QLabel("Offline")
-        self.disc_badge.setProperty("role", "muted")
-        self.disc_badge.setFont(QFont("Segoe UI Variable Text", 8))
-        top.addWidget(tag)
-        top.addStretch(1)
-        top.addWidget(self.disc_badge)
+        self.disc_badge = QLabel("Offline"); self.disc_badge.setProperty("role", "muted"); self.disc_badge.setFont(QFont("Segoe UI Variable Text", 8))
+        top.addWidget(tag); top.addStretch(1); top.addWidget(self.disc_badge)
         col.addLayout(top)
 
-        mid = QHBoxLayout()
-        mid.setSpacing(12)
-        info = QVBoxLayout()
-        info.setSpacing(2)
-        self.disc_server = QLabel("Discord not running")
-        self.disc_server.setFont(QFont("Segoe UI Variable Text", 12, QFont.Weight.Bold))
-        self.disc_channel = QLabel("Launch Discord to monitor voice & server")
-        self.disc_channel.setProperty("role", "muted")
-        self.disc_channel.setFont(QFont("Segoe UI Variable Text", 9))
-        info.addWidget(self.disc_server)
-        info.addWidget(self.disc_channel)
+        mid = QHBoxLayout(); mid.setSpacing(12)
+        info = QVBoxLayout(); info.setSpacing(2)
+        self.disc_server = QLabel("Discord not running"); self.disc_server.setFont(QFont("Segoe UI Variable Text", 12, QFont.Weight.Bold))
+        self.disc_channel = QLabel("Launch Discord to monitor voice & server"); self.disc_channel.setProperty("role", "muted"); self.disc_channel.setFont(QFont("Segoe UI Variable Text", 9))
+        info.addWidget(self.disc_server); info.addWidget(self.disc_channel)
         mid.addLayout(info, 1)
 
         self.b_disc_mic = VectorIconButton("mic", size=40, icon_size=18, color="#0B0D12", fill_bg="#F2F4F8", hover_bg="#FFFFFF", radius=20)
-        self.b_disc_mic.setToolTip("Toggle Discord Mic Mute")
         self.b_disc_mic.clicked.connect(lambda: self.discord and self.discord.toggle_mute())
         mid.addWidget(self.b_disc_mic)
-
         self.b_disc_deaf = VectorIconButton("headset", size=40, icon_size=18, color="#FFFFFF", fill_bg="rgba(255,255,255,16)", radius=20)
-        self.b_disc_deaf.setToolTip("Toggle Discord Deafen")
         self.b_disc_deaf.clicked.connect(lambda: self.discord and self.discord.toggle_deafen())
         mid.addWidget(self.b_disc_deaf)
         col.addLayout(mid)
@@ -471,72 +599,42 @@ class IslandContentWidget(QWidget):
         b_focus = QPushButton("Open / Focus Discord")
         b_focus.setStyleSheet("padding: 6px 12px; font-size: 10.5px; border-radius: 10px;")
         b_focus.clicked.connect(lambda: self.discord and self.discord.focus_discord())
-        bot.addWidget(b_focus)
-        bot.addStretch(1)
+        bot.addWidget(b_focus); bot.addStretch(1)
         hk = QLabel(f"Hotkeys: {self._settings.discord_mute_hotkey} · {self._settings.discord_deafen_hotkey}")
-        hk.setProperty("role", "muted")
-        hk.setFont(QFont("Segoe UI Variable Text", 8))
+        hk.setProperty("role", "muted"); hk.setFont(QFont("Segoe UI Variable Text", 8))
         bot.addWidget(hk)
-        col.addLayout(bot)
-        col.addStretch(1)
+        col.addLayout(bot); col.addStretch(1)
         return w
 
     def _page_fps(self) -> QWidget:
-        """FPS monitor slide WITH inline On/Off toggle for the compact notch badge!"""
         w = QWidget()
         r = QHBoxLayout(w)
-        r.setContentsMargins(8, 6, 8, 4)
-        r.setSpacing(14)
-
-        left = QVBoxLayout()
-        left.setSpacing(3)
-        tag = QLabel("FPS MONITOR")
-        tag.setProperty("role", "accent")
-        tag.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
-        self.fps_big = QLabel("144 FPS")
-        self.fps_big.setFont(QFont("Segoe UI Variable Display", 20, QFont.Weight.Bold))
-        self.fps_meta = QLabel("6.9 ms · DWM Hz")
-        self.fps_meta.setProperty("role", "muted")
-        self.fps_meta.setFont(QFont("Segoe UI Variable Text", 8))
-
+        r.setContentsMargins(8, 6, 8, 4); r.setSpacing(14)
+        left = QVBoxLayout(); left.setSpacing(3)
+        tag = QLabel("FPS MONITOR"); tag.setProperty("role", "accent"); tag.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
+        self.fps_big = QLabel("144 FPS"); self.fps_big.setFont(QFont("Segoe UI Variable Display", 20, QFont.Weight.Bold))
+        self.fps_meta = QLabel("6.9 ms · DWM Hz"); self.fps_meta.setProperty("role", "muted"); self.fps_meta.setFont(QFont("Segoe UI Variable Text", 8))
         sw_row = QHBoxLayout()
-        sw_lbl = QLabel("Show in notch")
-        sw_lbl.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.DemiBold))
-        sw_lbl.setStyleSheet("color: #C7CDD8;")
-        self.sw_fps_notch = ToggleSwitch(self._settings.island_show_fps_pill)
-        self.sw_fps_notch.setFixedSize(36, 20)
+        self.sw_fps_notch = ToggleSwitch(self._settings.island_show_fps_pill); self.sw_fps_notch.setFixedSize(36, 20)
         self.sw_fps_notch.toggled.connect(self._on_fps_pill_toggled)
-        sw_row.addWidget(self.sw_fps_notch)
-        sw_row.addWidget(sw_lbl)
-        sw_row.addStretch(1)
-
-        left.addWidget(tag)
-        left.addWidget(self.fps_big)
-        left.addWidget(self.fps_meta)
-        left.addSpacing(4)
-        left.addLayout(sw_row)
+        sw_lbl = QLabel("Show in notch"); sw_lbl.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.DemiBold)); sw_lbl.setStyleSheet("color: #C7CDD8;")
+        sw_row.addWidget(self.sw_fps_notch); sw_row.addWidget(sw_lbl); sw_row.addStretch(1)
+        left.addWidget(tag); left.addWidget(self.fps_big); left.addWidget(self.fps_meta); left.addSpacing(4); left.addLayout(sw_row)
         r.addLayout(left)
-
         right = QVBoxLayout()
         self.fps_spark = FpsSparkline("#F472B6")
         right.addWidget(self.fps_spark)
         stats = QHBoxLayout()
-        self.g_cpu = QLabel("CPU 0%")
-        self.g_gpu = QLabel("GPU 0%")
-        self.g_ram = QLabel("RAM 0%")
+        self.g_cpu = QLabel("CPU 0%"); self.g_gpu = QLabel("GPU 0%"); self.g_ram = QLabel("RAM 0%")
         for l in (self.g_cpu, self.g_gpu, self.g_ram):
-            l.setProperty("role", "muted")
-            l.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.DemiBold))
+            l.setProperty("role", "muted"); l.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.DemiBold))
             stats.addWidget(l)
-        right.addLayout(stats)
-        r.addLayout(right, 1)
+        right.addLayout(stats); r.addLayout(right, 1)
         return w
 
     def _page_focus(self) -> QWidget:
         w = QWidget()
-        r = QHBoxLayout(w)
-        r.setContentsMargins(8, 4, 8, 4)
-        r.setSpacing(14)
+        r = QHBoxLayout(w); r.setContentsMargins(8, 4, 8, 4); r.setSpacing(14)
         col = QVBoxLayout()
         tag = QLabel("FOCUS TIMER"); tag.setProperty("role", "accent"); tag.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
         self.f_time = QLabel("25:00"); self.f_time.setFont(QFont("Segoe UI Variable Display", 24, QFont.Weight.DemiBold))
@@ -544,24 +642,20 @@ class IslandContentWidget(QWidget):
         col.addStretch(1); col.addWidget(tag); col.addWidget(self.f_time); col.addWidget(self.f_sub); col.addStretch(1)
         r.addLayout(col, 1)
         self.f_play = VectorIconButton("play", size=38, icon_size=15, color="#0B0D12", fill_bg="#F2F4F8", hover_bg="#FFFFFF", radius=19)
-        self.f_play.clicked.connect(self._toggle_focus)
-        r.addWidget(self.f_play)
+        self.f_play.clicked.connect(self._toggle_focus); r.addWidget(self.f_play)
         bm = VectorIconButton("minus", size=32, icon_size=13, color="#FFFFFF", fill_bg="rgba(255,255,255,16)", radius=16)
-        bm.clicked.connect(lambda: self._adjust_focus(-300))
+        bm.clicked.connect(lambda: self._adjust_focus(-300)); r.addWidget(bm)
         bp = VectorIconButton("plus", size=32, icon_size=13, color="#FFFFFF", fill_bg="rgba(255,255,255,16)", radius=16)
-        bp.clicked.connect(lambda: self._adjust_focus(300))
-        r.addWidget(bm); r.addWidget(bp)
+        bp.clicked.connect(lambda: self._adjust_focus(300)); r.addWidget(bp)
         return w
 
     def _page_shelf(self) -> QWidget:
         w = QWidget()
-        col = QVBoxLayout(w)
-        col.setContentsMargins(4, 2, 4, 2); col.setSpacing(6)
+        col = QVBoxLayout(w); col.setContentsMargins(4, 2, 4, 2); col.setSpacing(6)
         sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFixedHeight(74)
         inner = QWidget(); inner.setStyleSheet("background: transparent;")
         self.shelf_row = QHBoxLayout(inner); self.shelf_row.setContentsMargins(2, 2, 2, 2); self.shelf_row.setSpacing(6)
-        sc.viewport().setStyleSheet("background: transparent;")
-        sc.setWidget(inner)
+        sc.viewport().setStyleSheet("background: transparent;"); sc.setWidget(inner)
         col.addWidget(sc)
         bot = QHBoxLayout()
         h = QLabel("Drop files onto the notch to stash"); h.setProperty("role", "muted"); h.setFont(QFont("Segoe UI Variable Text", 8))
@@ -572,11 +666,9 @@ class IslandContentWidget(QWidget):
 
     def _page_system(self) -> QWidget:
         w = QWidget()
-        r = QHBoxLayout(w)
-        r.setContentsMargins(6, 4, 6, 4); r.setSpacing(10)
+        r = QHBoxLayout(w); r.setContentsMargins(6, 4, 6, 4); r.setSpacing(10)
         def cell(title: str, col_hex: str):
-            f = QFrame()
-            f.setObjectName(f"SysCell{title}")
+            f = QFrame(); f.setObjectName(f"SysCell{title}")
             f.setStyleSheet(f"QFrame#SysCell{title} {{ background: rgba(255,255,255,10); border-radius: 12px; border: 1px solid rgba(255,255,255,16); }}")
             c = QVBoxLayout(f); c.setContentsMargins(12, 8, 12, 8); c.setSpacing(2)
             t = QLabel(title); t.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold)); t.setStyleSheet(f"color: {col_hex}; border: none; background: transparent;")
@@ -594,64 +686,49 @@ class IslandContentWidget(QWidget):
         btns.addWidget(bd); btns.addWidget(bs); r.addLayout(btns)
         return w
 
-    # ── Capture / OBS / Discord Actions ───────────────────────────
+    # ── Capture helpers ───────────────────────────────────────────
+    def _get_capture_dir(self) -> Path:
+        raw = (self._settings.capture_directory or "").strip()
+        p = Path(raw) if raw else default_capture_dir()
+        return p
+
     def _take_screenshot(self) -> None:
         try:
             screen = QGuiApplication.primaryScreen()
             if not screen:
                 return
-            pics = Path.home() / "Pictures" / "NIMODOT"
-            pics.mkdir(parents=True, exist_ok=True)
-            fname = pics / f"nimodot_{time.strftime('%Y%m%d_%H%M%S')}.png"
+            out_dir = self._get_capture_dir()
+            out_dir.mkdir(parents=True, exist_ok=True)
+            fname = out_dir / f"nimodot_{time.strftime('%Y%m%d_%H%M%S')}.png"
             pm = screen.grabWindow(0)
             pm.save(str(fname), "PNG")
             QGuiApplication.clipboard().setPixmap(pm)
-            self.obs_info_lbl.setText(f"Saved & copied: {fname.name}")
-            self.show_toast("Screenshot saved!")
+            self.show_toast(f"Saved {fname.name}")
         except Exception as exc:
-            self.obs_info_lbl.setText(f"Screenshot failed: {exc}")
+            self.show_toast(f"Capture error: {exc}")
 
-    def _toggle_record(self) -> None:
-        if self.obs and self._obs_state.connected:
-            self.obs.toggle_record()
-        else:
-            # Seamless fallback: native Windows Game Bar recording (Win+Alt+R)
-            win32.send_hotkey("win+alt+r")
-            self.obs_info_lbl.setText("Sent Game Bar record toggle (Win+Alt+R)")
-            self.show_toast("Recording toggled")
+    def _open_capture_dir(self) -> None:
+        d = self._get_capture_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        win32.launch_target(str(d))
 
-    def _toggle_obs_stream(self) -> None:
-        if self.obs and self._obs_state.connected:
-            self.obs.toggle_stream()
-        else:
-            self.obs_info_lbl.setText("Enable OBS WebSocket (Tools → WebSocket Server Settings)")
+    def _pick_capture_dir(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "Select Capture Folder", str(self._get_capture_dir()))
+        if folder:
+            self._settings.capture_directory = folder
+            self.cap_dir_lbl.setText(folder)
+            self.db.save_settings(self._settings)
+            self.settings_changed.emit(self._settings)
 
-    def _toggle_obs_mic(self) -> None:
-        if self.obs and self._obs_state.connected:
-            self.obs.toggle_mic_mute()
-        else:
-            self.monitor.toggle_mute()
-
-    def update_obs(self, st: ObsState) -> None:
-        self._obs_state = st
-        if st.connected:
-            self.obs_status_lbl.setText(f"OBS Live · {st.record_timecode}" if st.recording else "OBS Connected")
-            self.obs_status_lbl.setStyleSheet("color: #FB7185;" if st.recording else "color: #34D399;")
-            self.b_obs_rec.setText("  Stop Rec" if st.recording else "  Record")
-            self.b_obs_rec.setStyleSheet(
-                "background: #F43F5E; color: #FFFFFF; border-radius: 12px; font-weight: 700; border: none;"
-                if st.recording else
-                "background: rgba(255,255,255,16); border: 1px solid rgba(255,255,255,26); border-radius: 12px; font-weight: 600;"
-            )
-            self.b_obs_stream.setText("  Stop Live" if st.streaming else "  Stream")
-            self.b_obs_mic.set_icon("mic_off" if st.mic_muted else "mic", "#FB7185" if st.mic_muted else "#FFFFFF")
-            if st.mic_name:
-                self.obs_info_lbl.setText(f"Mic: {st.mic_name} ({'Muted' if st.mic_muted else 'Live'})")
-        else:
-            self.obs_status_lbl.setText("OBS Offline · Game Bar ready")
-            self.obs_status_lbl.setStyleSheet("color: #858D9E;")
-            self.b_obs_rec.setText("  Record")
-            self.b_obs_stream.setText("  Stream")
+    def _cycle_viz_theme(self) -> None:
+        cur = self._settings.visualizer_theme
+        idx = VIZ_THEMES.index(cur) if cur in VIZ_THEMES else 0
+        nxt = VIZ_THEMES[(idx + 1) % len(VIZ_THEMES)]
+        self._settings.visualizer_theme = nxt  # type: ignore[assignment]
+        self.b_viz_cycle.setText(VIZ_LABELS[nxt])
+        self.db.save_settings(self._settings)
+        self.update_media(self._last_media)
+        self.settings_changed.emit(self._settings)
 
     def update_discord(self, st: DiscordState) -> None:
         self._discord_state = st
@@ -700,6 +777,9 @@ class IslandContentWidget(QWidget):
         self.compact_clock.setVisible(s.island_show_clock)
         self.fps_chip.setVisible(s.island_show_fps_pill)
         self.sw_fps_notch.setChecked(s.island_show_fps_pill, animate=False)
+        self.b_viz_cycle.setText(VIZ_LABELS.get(s.visualizer_theme, "Bars"))
+        self.cap_dir_lbl.setText(str(self._get_capture_dir()))
+        self.update_media(self._last_media)
         self._update_compact_text()
 
     def update_telemetry(self, snap: SystemTelemetry) -> None:
@@ -719,14 +799,30 @@ class IslandContentWidget(QWidget):
         self.b_mute.set_icon("mute" if snap.is_muted else "volume")
         is_gaming = self._settings.gaming_mode_auto and (snap.fullscreen_app or self._settings.companion_mood == "gaming")
         for bot in (self.nimo_compact, self.nimo_exp):
-            bot.update_context(self.media.latest.is_playing, snap.cpu_percent, snap.is_charging and snap.has_battery, is_gaming)
+            bot.update_context(self._last_media.is_playing, snap.cpu_percent, snap.is_charging and snap.has_battery, is_gaming)
 
     def update_media(self, m: MediaState) -> None:
+        self._last_media = m
+        self.m_source.setText((m.source_app or "MEDIA").upper())
         self.m_title.setText(m.title)
         self.m_artist.setText(m.artist)
         self.b_play.set_icon("pause" if m.is_playing else "play")
-        self.seek_bar.set_playing(m.is_playing)
-        self.mini_eq.set_state(m.is_playing and self._settings.island_show_visualizer, get_theme(self._settings.theme).accent_hex)
+
+        glow_hex = m.cover_color if (m.has_session and m.cover_color and self._settings.media_cover_glow) else ""
+        self.glass.set_dynamic_glow(glow_hex if m.is_playing else (glow_hex if m.has_session else None))
+        self.exp_cover.set_cover(m.thumbnail_path, glow_hex)
+        self.compact_cover.set_cover(m.thumbnail_path, glow_hex)
+        self.compact_cover.setVisible(bool(m.has_session and m.thumbnail_path))
+
+        viz_color = glow_hex or get_theme(self._settings.theme).accent_hex
+        show_viz = bool(m.is_playing and self._settings.island_show_visualizer)
+        self.mini_viz.set_state(show_viz, viz_color, self._settings.visualizer_theme)
+        self.exp_viz.set_state(show_viz, viz_color, self._settings.visualizer_theme)
+
+        self.seek_bar.set_progress(m.position_s, m.duration_s, viz_color if m.has_session else "")
+        self.t_pos.setText(_fmt_time(m.position_s))
+        rem = max(0.0, m.duration_s - m.position_s) if m.duration_s > 0 else 0.0
+        self.t_rem.setText(f"-{_fmt_time(rem)}")
         self._update_compact_text()
 
     def show_toast(self, msg: str) -> None:
@@ -745,8 +841,8 @@ class IslandContentWidget(QWidget):
         elif self._focus_running:
             m, s = divmod(self._focus_secs, 60)
             self.compact_title.setText(f"{m:02d}:{s:02d}")
-        elif self.media.latest.is_playing and self.media.latest.has_session:
-            self.compact_title.setText(self.media.latest.title[:16])
+        elif self._last_media.is_playing and self._last_media.has_session:
+            self.compact_title.setText(self._last_media.title[:16])
         else:
             self.compact_title.setText("")
 
@@ -802,16 +898,15 @@ class IslandWindow(QWidget):
     settings_changed = Signal(object)
     petted = Signal(str)
 
-    COMPACT_NOTCH = (232, 38)
-    COMPACT_PILL = (224, 38)
-    EXPANDED_SIZE = (594, 196)
+    COMPACT_NOTCH = (246, 38)
+    COMPACT_PILL = (238, 38)
+    EXPANDED_SIZE = (604, 198)
 
     def __init__(
         self,
         db: Database,
         monitor: SystemMonitorService,
         media: MediaService,
-        obs: ObsService | None = None,
         discord: DiscordService | None = None,
     ) -> None:
         super().__init__(None)
@@ -834,7 +929,7 @@ class IslandWindow(QWidget):
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.content = IslandContentWidget(db, monitor, media, obs=obs, discord=discord)
+        self.content = IslandContentWidget(db, monitor, media, discord=discord)
         self.content.open_settings_requested.connect(self.open_settings_requested.emit)
         self.content.collapse_requested.connect(self._force_collapse)
         self.content.settings_changed.connect(self.settings_changed.emit)
@@ -872,9 +967,6 @@ class IslandWindow(QWidget):
 
     def update_media(self, m: MediaState) -> None:
         self.content.update_media(m)
-
-    def update_obs(self, st: ObsState) -> None:
-        self.content.update_obs(st)
 
     def update_discord(self, st: DiscordState) -> None:
         self.content.update_discord(st)

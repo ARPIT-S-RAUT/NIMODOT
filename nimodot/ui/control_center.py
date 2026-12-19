@@ -4,7 +4,7 @@ from __future__ import annotations
 import threading
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -109,9 +109,10 @@ class ControlCenterWindow(QWidget):
         self.setFixedSize(self.PANEL_W, self.PANEL_H)
 
         self._hide_timer = QTimer(self)
-        self._hide_timer.setSingleShot(True)
-        self._hide_timer.setInterval(360)
+        self._hide_timer.setInterval(180)
         self._hide_timer.timeout.connect(self._check_auto_hide)
+        self._anchor_widget: QWidget | None = None
+        self._leave_ticks = 0
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -475,13 +476,16 @@ class ControlCenterWindow(QWidget):
         self.apply_settings(self._settings)
         self.settings_changed.emit(self._settings)
 
-    # ── Smooth Upward Slide Animation (Hover Trigger) ─────────────
+    # ── Smooth Upward Slide Animation (Wi-Fi Icon Hover ONLY) ─────
+    def set_anchor_widget(self, widget: QWidget) -> None:
+        self._anchor_widget = widget
+
     def slide_open_above(self, anchor_x: int, anchor_top_y: int) -> None:
-        self._hide_timer.stop()
+        self._leave_ticks = 0
         sx, sy, sw, _sh = win32.get_screen_geometry()
-        x = max(sx + 12, min(sx + sw - self.width() - 12, anchor_x - self.width() + 18))
-        target_y = max(sy + 12, anchor_top_y - self.height() - 10)
-        start_y = target_y + 28
+        x = max(sx + 12, min(sx + sw - self.width() - 12, anchor_x - self.width() // 2))
+        target_y = max(sy + 12, anchor_top_y - self.height() - 12)
+        start_y = target_y + 26
 
         if self._is_open and self.isVisible():
             return
@@ -492,6 +496,7 @@ class ControlCenterWindow(QWidget):
         self.setWindowOpacity(0.0)
         self.show()
         self.raise_()
+        self._hide_timer.start()
 
         self._slide_anim = QPropertyAnimation(self, b"geometry", self)
         self._slide_anim.setDuration(240)
@@ -507,6 +512,7 @@ class ControlCenterWindow(QWidget):
         self._fade_anim.start()
 
     def slide_close(self) -> None:
+        self._hide_timer.stop()
         if not self._is_open:
             return
         self._is_open = False
@@ -526,19 +532,33 @@ class ControlCenterWindow(QWidget):
         self._fade_anim.start()
 
     def schedule_auto_hide(self) -> None:
-        self._hide_timer.start()
+        pass  # Handled continuously by cursor-rect polling timer
 
     def cancel_auto_hide(self) -> None:
-        self._hide_timer.stop()
+        self._leave_ticks = 0
 
     def _check_auto_hide(self) -> None:
-        if not self.underMouse():
-            self.slide_close()
+        if not self._is_open:
+            self._hide_timer.stop()
+            return
+        pos = QCursor.pos()
+        inside_panel = self.frameGeometry().adjusted(-8, -8, 8, 18).contains(pos)
+        inside_anchor = False
+        if self._anchor_widget and self._anchor_widget.isVisible():
+            tl = self._anchor_widget.mapToGlobal(self._anchor_widget.rect().topLeft())
+            ar = QRect(tl, self._anchor_widget.size()).adjusted(-8, -8, 8, 12)
+            inside_anchor = ar.contains(pos)
+
+        if inside_panel or inside_anchor:
+            self._leave_ticks = 0
+        else:
+            self._leave_ticks += 1
+            if self._leave_ticks >= 3:  # ~540ms grace period after leaving both
+                self.slide_close()
 
     def enterEvent(self, e) -> None:
-        self._hide_timer.stop()
+        self._leave_ticks = 0
         super().enterEvent(e)
 
     def leaveEvent(self, e) -> None:
-        self._hide_timer.start()
         super().leaveEvent(e)

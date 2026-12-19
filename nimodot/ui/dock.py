@@ -139,19 +139,14 @@ class TrayOverflowPopup(QWidget):
         self.raise_()
 
 
-class HoverCapsule(QWidget):
-    """Right-side dock status capsule that triggers smooth Control Center hover slide-up."""
+class WifiHoverButton(VectorIconButton):
+    """Wi-Fi dock icon that ONLY triggers Control Center when hovered over this exact icon."""
 
     hovered_in = Signal()
-    hovered_out = Signal()
 
     def enterEvent(self, e) -> None:
         self.hovered_in.emit()
         super().enterEvent(e)
-
-    def leaveEvent(self, e) -> None:
-        self.hovered_out.emit()
-        super().leaveEvent(e)
 
 
 class DockWindow(QWidget):
@@ -231,22 +226,22 @@ class DockWindow(QWidget):
         self.control_center.settings_changed.connect(self.settings_changed.emit)
         self.control_center.toggle_taskbar_requested.connect(self._toggle_replace_taskbar)
 
-        # Hover-activated Control Center Status Capsule
-        self.stat_widget = HoverCapsule()
-        self.stat_widget.hovered_in.connect(self._open_cc_hover)
-        self.stat_widget.hovered_out.connect(self.control_center.schedule_auto_hide)
+        # Right status capsule — ONLY Wi-Fi icon triggers Control Center on hover!
+        self.stat_widget = QWidget()
         sr = QHBoxLayout(self.stat_widget)
         sr.setContentsMargins(4, 2, 4, 2)
         sr.setSpacing(7)
 
-        self.btn_wifi = VectorIconButton("wifi", size=26, icon_size=14, color="#D5DAE3")
-        self.btn_wifi.setToolTip("Control Center (Wi-Fi / Bluetooth / Brightness)")
+        self.btn_wifi = WifiHoverButton("wifi", size=28, icon_size=15, color="#D5DAE3", radius=10)
+        self.btn_wifi.setToolTip("Hover for Control Center (Wi-Fi / Bluetooth / Brightness)")
+        self.btn_wifi.hovered_in.connect(self._open_cc_hover)
         self.btn_wifi.clicked.connect(self._toggle_control_center)
+        self.control_center.set_anchor_widget(self.btn_wifi)
         sr.addWidget(self.btn_wifi)
 
         self.btn_mute = VectorIconButton("volume", size=26, icon_size=14, color="#D5DAE3")
-        self.btn_mute.setToolTip("Volume / Control Center")
-        self.btn_mute.clicked.connect(self._toggle_control_center)
+        self.btn_mute.setToolTip("Mute / Unmute")
+        self.btn_mute.clicked.connect(self.monitor.toggle_mute)
         sr.addWidget(self.btn_mute)
 
         self.lbl_bat = QLabel("100%")
@@ -398,13 +393,15 @@ class DockWindow(QWidget):
 
     def _open_cc_hover(self) -> None:
         self.control_center.cancel_auto_hide()
-        self.control_center.slide_open_above(self.x() + self.width() - 18, self.y())
+        pt = self.btn_wifi.mapToGlobal(self.btn_wifi.rect().center())
+        self.control_center.slide_open_above(pt.x(), self.y())
 
     def _toggle_control_center(self) -> None:
         if self.control_center._is_open:
             self.control_center.slide_close()
         else:
-            self.control_center.slide_open_above(self.x() + self.width() - 18, self.y())
+            pt = self.btn_wifi.mapToGlobal(self.btn_wifi.rect().center())
+            self.control_center.slide_open_above(pt.x(), self.y())
 
     def _toggle_tray_popup(self) -> None:
         if self.tray_popup.isVisible():

@@ -29,11 +29,12 @@ from ..services import win32
 from ..services.media import MediaService
 from ..services.monitor import SystemMonitorService
 from ..services.taskbar import TaskbarService
+from ..services.updater import UpdateInfo
 from ..services.wallpaper import validate_mp4_wallpaper
 from .companion import NimoBotWidget
 from .controls import SegmentedControl, SettingRow, ToggleSwitch, VectorIconButton, draw_vector_icon
 from .glass import LiquidGlassPanel, build_pill_stylesheet
-from .island import IslandContentWidget
+from .island import IslandContentWidget, default_capture_dir
 
 
 class SidebarNavButton(QPushButton):
@@ -160,6 +161,7 @@ class SettingsWindow(QWidget):
     settings_updated = Signal(object)
     widgets_updated = Signal()
     pinned_apps_updated = Signal()
+    check_updates_requested = Signal()
     exit_requested = Signal()
 
     def __init__(
@@ -244,12 +246,12 @@ class SettingsWindow(QWidget):
         self.nav_buttons: list[SidebarNavButton] = []
         nav_defs = [
             ("palette", "Appearance"),
-            ("notch", "Island & OBS"),
+            ("notch", "Island & Capture"),
             ("wallpaper", "Live Wallpaper"),
             ("bot", "Companion"),
             ("grid", "Widgets"),
             ("dock", "Taskbar & Dock"),
-            ("api", "API & Database"),
+            ("api", "API & Updates"),
         ]
         for idx, (ico, lbl) in enumerate(nav_defs):
             b = SidebarNavButton(ico, lbl)
@@ -296,7 +298,8 @@ class SettingsWindow(QWidget):
         sc.setWidgetResizable(True)
         sc.setFrameShape(QFrame.Shape.NoFrame)
         sc.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        w.setStyleSheet("background: transparent;")
+        w.setObjectName("ScrollPage")
+        w.setStyleSheet("QWidget#ScrollPage { background: transparent; }")
         sc.viewport().setStyleSheet("background: transparent;")
         sc.setWidget(w)
         return sc
@@ -372,6 +375,18 @@ class SettingsWindow(QWidget):
         self.sw_anims.toggled.connect(self._save_toggles)
         lay.addWidget(SettingRow("Spring animations", "Smooth ease & bounce transitions across UI", self.sw_anims))
 
+        self.sw_cover_glow = ToggleSwitch(True)
+        self.sw_cover_glow.toggled.connect(self._save_toggles)
+        lay.addWidget(SettingRow("Album cover glow", "Tint notch glow & rim from playing media cover art", self.sw_cover_glow))
+
+        self.seg_viz = SegmentedControl(
+            [("bars", "Bars"), ("wave", "Wave"), ("mirror", "Mirror"), ("dots", "Dots"), ("orbit", "Orbit")],
+            active="bars",
+        )
+        self.seg_viz.setFixedWidth(300)
+        self.seg_viz.changed.connect(self._on_viz_changed)
+        lay.addWidget(SettingRow("Music visualizer", "Animation style shown while media plays", self.seg_viz))
+
         lay.addWidget(self._divider())
 
         for cat, heading in (("Classic", "CLASSIC SURFACES"), ("Gaming", "GAMING & RGB THEMES")):
@@ -425,22 +440,29 @@ class SettingsWindow(QWidget):
         lay.addWidget(SettingRow("Floating FPS HUD", "Keep Gaming FPS widget pinned above games", self.sw_fps_hud))
         lay.addWidget(self._divider())
 
-        obs_lbl = QLabel("OBS STUDIO WEBSOCKET (v5)")
+        obs_lbl = QLabel("SCREENSHOT & SCREEN RECORDING")
         obs_lbl.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
         obs_lbl.setStyleSheet("color: #7A8294; letter-spacing: 0.9px; margin-top: 4px;")
         lay.addWidget(obs_lbl)
-        obs_row = QHBoxLayout()
-        self.ed_obs_host = QLineEdit(); self.ed_obs_host.setPlaceholderText("127.0.0.1")
-        self.ed_obs_port = QLineEdit(); self.ed_obs_port.setPlaceholderText("4455"); self.ed_obs_port.setFixedWidth(74)
-        self.ed_obs_pass = QLineEdit(); self.ed_obs_pass.setPlaceholderText("Password (optional)"); self.ed_obs_pass.setEchoMode(QLineEdit.EchoMode.Password)
-        btn_obs_save = QPushButton("Save")
-        btn_obs_save.setProperty("accent", True)
-        btn_obs_save.clicked.connect(self._save_obs_discord)
-        obs_row.addWidget(self.ed_obs_host, 1)
-        obs_row.addWidget(self.ed_obs_port)
-        obs_row.addWidget(self.ed_obs_pass, 1)
-        obs_row.addWidget(btn_obs_save)
-        lay.addLayout(obs_row)
+        cap_card = QFrame()
+        cap_card.setObjectName("CapDirCard")
+        cap_card.setStyleSheet("QFrame#CapDirCard { background: rgba(255,255,255,8); border: 1px solid rgba(255,255,255,16); border-radius: 12px; }")
+        ccl = QHBoxLayout(cap_card)
+        ccl.setContentsMargins(12, 10, 12, 10)
+        self.ed_cap_dir = QLineEdit()
+        self.ed_cap_dir.setPlaceholderText(str(default_capture_dir()))
+        btn_cap_browse = QPushButton("Browse")
+        btn_cap_browse.clicked.connect(self._pick_capture_dir)
+        btn_cap_open = QPushButton("Open")
+        btn_cap_open.clicked.connect(self._open_capture_dir)
+        ccl.addWidget(self.ed_cap_dir, 1)
+        ccl.addWidget(btn_cap_browse)
+        ccl.addWidget(btn_cap_open)
+        lay.addWidget(cap_card)
+        cap_hint = QLabel("Default: Videos\\Captures · Shortcuts: Win+Shift+S (Snip Area), Win+Alt+R (Record Screen)")
+        cap_hint.setProperty("role", "muted")
+        cap_hint.setFont(QFont("Segoe UI Variable Text", 8))
+        lay.addWidget(cap_hint)
 
         disc_lbl = QLabel("DISCORD HOTKEYS")
         disc_lbl.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
@@ -450,7 +472,8 @@ class SettingsWindow(QWidget):
         self.ed_disc_mute = QLineEdit(); self.ed_disc_mute.setPlaceholderText("Mute: ctrl+shift+m")
         self.ed_disc_deaf = QLineEdit(); self.ed_disc_deaf.setPlaceholderText("Deafen: ctrl+shift+d")
         d_save = QPushButton("Save")
-        d_save.clicked.connect(self._save_obs_discord)
+        d_save.setStyleSheet("background: #F2F4F8; color: #090B10; border: none; border-radius: 10px; padding: 6px 14px; font-weight: 700;")
+        d_save.clicked.connect(self._save_capture_discord)
         d_row.addWidget(self.ed_disc_mute, 1)
         d_row.addWidget(self.ed_disc_deaf, 1)
         d_row.addWidget(d_save)
@@ -490,12 +513,21 @@ class SettingsWindow(QWidget):
         self.lbl_wp_status.setFont(QFont("Segoe UI Variable Text", 8))
         self.lbl_wp_status.setStyleSheet("color: #858D9E;")
         br_row = QHBoxLayout()
-        btn_pick = QPushButton("Choose .mp4 File")
-        btn_pick.setProperty("accent", True)
+        br_row.setSpacing(8)
+        btn_pick = QPushButton("Upload Video (.mp4)")
+        btn_pick.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_pick.setFixedHeight(36)
         btn_pick.clicked.connect(self._pick_wallpaper)
-        btn_clr = QPushButton("Clear")
+        btn_apply = QPushButton("Apply Wallpaper")
+        btn_apply.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_apply.setFixedHeight(36)
+        btn_apply.setStyleSheet("background: #F2F4F8; color: #090B10; border: none; border-radius: 10px; padding: 6px 16px; font-weight: 700;")
+        btn_apply.clicked.connect(self._apply_wallpaper)
+        btn_clr = QPushButton("Stop / Clear")
+        btn_clr.setFixedHeight(36)
         btn_clr.clicked.connect(self._clear_wallpaper)
         br_row.addWidget(btn_pick)
+        br_row.addWidget(btn_apply)
         br_row.addWidget(btn_clr)
         br_row.addStretch(1)
         cl.addWidget(self.lbl_wp_path)
@@ -612,7 +644,7 @@ class SettingsWindow(QWidget):
         self.ed_pin_path = QLineEdit()
         self.ed_pin_path.setPlaceholderText("Executable or URI (e.g. notepad.exe)")
         btn_add = QPushButton("Pin App")
-        btn_add.setProperty("accent", True)
+        btn_add.setStyleSheet("background: #F2F4F8; color: #090B10; border: none; border-radius: 10px; padding: 6px 14px; font-weight: 700;")
         btn_add.clicked.connect(self._add_pinned_app)
         add_row.addWidget(self.ed_pin_name, 1)
         add_row.addWidget(self.ed_pin_path, 2)
@@ -633,8 +665,29 @@ class SettingsWindow(QWidget):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 10, 16)
         lay.setSpacing(12)
-        lay.addLayout(self._header("Backend", "API & Database"))
+        lay.addLayout(self._header("Backend", "API & Updates"))
         lay.addWidget(self._divider())
+
+        # Live Update Notification Card
+        self.update_card = QFrame()
+        self.update_card.setObjectName("UpdateCard")
+        self.update_card.setStyleSheet("QFrame#UpdateCard { background: rgba(255,255,255,8); border: 1px solid rgba(255,255,255,16); border-radius: 14px; }")
+        ul = QHBoxLayout(self.update_card)
+        ul.setContentsMargins(16, 12, 16, 12)
+        self.lbl_update = QLabel(f"NIMODOT v{__version__} · Checking GitHub Releases automatically")
+        self.lbl_update.setFont(QFont("Segoe UI Variable Text", 10, QFont.Weight.DemiBold))
+        self.lbl_update.setStyleSheet("color: #E5E7EB; border: none; background: transparent;")
+        ul.addWidget(self.lbl_update, 1)
+        self.btn_update_action = QPushButton("Check Now")
+        self.btn_update_action.setStyleSheet("background: #F2F4F8; color: #090B10; border: none; border-radius: 10px; padding: 6px 14px; font-weight: 700;")
+        self.btn_update_action.clicked.connect(self._on_update_btn)
+        ul.addWidget(self.btn_update_action)
+        lay.addWidget(self.update_card)
+        self._pending_update: UpdateInfo | None = None
+
+        self.sw_auto_upd = ToggleSwitch(True)
+        self.sw_auto_upd.toggled.connect(self._save_toggles)
+        lay.addWidget(SettingRow("Auto-check updates", "Notify whenever a new NIMODOT version is published", self.sw_auto_upd))
 
         card = QFrame()
         card.setObjectName("ApiCard")
@@ -647,7 +700,7 @@ class SettingsWindow(QWidget):
         self.lbl_ws = QLabel("Connected WebSocket clients: 0")
         self.lbl_ws.setProperty("role", "muted")
         btn_docs = QPushButton("Open Swagger Docs")
-        btn_docs.setProperty("accent", True)
+        btn_docs.setStyleSheet("background: #F2F4F8; color: #090B10; border: none; border-radius: 10px; padding: 6px 14px; font-weight: 700;")
         btn_docs.clicked.connect(lambda: webbrowser.open(f"{self.api_url}/docs"))
         cl.addWidget(self.lbl_api)
         cl.addWidget(self.lbl_ws)
@@ -688,6 +741,8 @@ class SettingsWindow(QWidget):
         self.sw_sheen.setChecked(s.enable_cursor_sheen)
         self.sw_specular.setChecked(s.enable_specular_border)
         self.sw_anims.setChecked(s.enable_animations)
+        self.sw_cover_glow.setChecked(s.media_cover_glow)
+        self.seg_viz.set_active(s.visualizer_theme)
 
         self.sw_island.setChecked(s.island_enabled)
         self.sw_hover.setChecked(s.island_auto_expand_hover)
@@ -696,11 +751,10 @@ class SettingsWindow(QWidget):
         self.sw_fps_pill.setChecked(s.island_show_fps_pill)
         self.sw_game_auto.setChecked(s.gaming_mode_auto)
         self.sw_fps_hud.setChecked(s.gaming_fps_overlay)
-        self.ed_obs_host.setText(s.obs_host)
-        self.ed_obs_port.setText(str(s.obs_port))
-        self.ed_obs_pass.setText(s.obs_password)
+        self.ed_cap_dir.setText(s.capture_directory or str(default_capture_dir()))
         self.ed_disc_mute.setText(s.discord_mute_hotkey)
         self.ed_disc_deaf.setText(s.discord_deafen_hotkey)
+        self.sw_auto_upd.setChecked(s.check_updates_automatically)
 
         self.sw_wp_en.setChecked(s.live_wallpaper_enabled)
         self.sw_wp_mute.setChecked(s.live_wallpaper_muted)
@@ -797,6 +851,7 @@ class SettingsWindow(QWidget):
         s.enable_cursor_sheen = self.sw_sheen.isChecked()
         s.enable_specular_border = self.sw_specular.isChecked()
         s.enable_animations = self.sw_anims.isChecked()
+        s.media_cover_glow = self.sw_cover_glow.isChecked()
         s.island_enabled = self.sw_island.isChecked()
         s.island_auto_expand_hover = self.sw_hover.isChecked()
         s.island_show_clock = self.sw_clock.isChecked()
@@ -807,6 +862,7 @@ class SettingsWindow(QWidget):
         s.live_wallpaper_enabled = self.sw_wp_en.isChecked()
         s.live_wallpaper_muted = self.sw_wp_mute.isChecked()
         s.live_wallpaper_pause_fullscreen = self.sw_wp_pause.isChecked()
+        s.check_updates_automatically = self.sw_auto_upd.isChecked()
         s.companion_enabled = self.sw_comp_en.isChecked()
         s.companion_follow_cursor = self.sw_comp_gaze.isChecked()
         s.companion_react_music = self.sw_comp_music.isChecked()
@@ -817,19 +873,67 @@ class SettingsWindow(QWidget):
         s.hide_native_taskbar = self.sw_hide_tb.isChecked()
         self._commit()
 
-    def _save_obs_discord(self) -> None:
-        self._settings.obs_host = self.ed_obs_host.text().strip() or "127.0.0.1"
-        try:
-            self._settings.obs_port = max(1024, min(65535, int(self.ed_obs_port.text().strip() or "4455")))
-        except ValueError:
-            self._settings.obs_port = 4455
-        self._settings.obs_password = self.ed_obs_pass.text()
+    def _on_viz_changed(self, theme: str) -> None:
+        if self._loading:
+            return
+        self._settings.visualizer_theme = theme  # type: ignore[assignment]
+        self._commit()
+
+    def _pick_capture_dir(self) -> None:
+        cur = self.ed_cap_dir.text().strip() or str(default_capture_dir())
+        folder = QFileDialog.getExistingDirectory(self, "Choose Screenshot / Recording Folder", cur)
+        if folder:
+            self.ed_cap_dir.setText(folder)
+            self._settings.capture_directory = folder
+            self._commit()
+
+    def _open_capture_dir(self) -> None:
+        from pathlib import Path
+
+        d = Path(self.ed_cap_dir.text().strip() or str(default_capture_dir()))
+        d.mkdir(parents=True, exist_ok=True)
+        win32.launch_target(str(d))
+
+    def _save_capture_discord(self) -> None:
+        self._settings.capture_directory = self.ed_cap_dir.text().strip()
         self._settings.discord_mute_hotkey = self.ed_disc_mute.text().strip() or "ctrl+shift+m"
         self._settings.discord_deafen_hotkey = self.ed_disc_deaf.text().strip() or "ctrl+shift+d"
         self._commit()
 
+    def _apply_wallpaper(self) -> None:
+        path = self._settings.live_wallpaper_path
+        ok, msg = validate_mp4_wallpaper(path)
+        self.lbl_wp_status.setText(msg if ok else f"Upload a valid .mp4 first ({msg})")
+        self.lbl_wp_status.setStyleSheet(f"color: {'#34D399' if ok else '#FB7185'};")
+        if ok:
+            self._settings.live_wallpaper_enabled = True
+            self._loading = True
+            self.sw_wp_en.setChecked(True)
+            self._loading = False
+            self._commit()
+            self.lbl_wp_status.setText(f"Applied! {msg}")
+
+    def show_update_available(self, info: UpdateInfo) -> None:
+        self._pending_update = info
+        self.lbl_update.setText(f"Update available: NIMODOT v{info.version} (current v{__version__})")
+        self.lbl_update.setStyleSheet("color: #34D399; border: none; background: transparent;")
+        self.btn_update_action.setText(f"Download v{info.version}")
+
+    def show_up_to_date(self, version: str) -> None:
+        self._pending_update = None
+        self.lbl_update.setText(f"You're up to date (v{version})")
+        self.lbl_update.setStyleSheet("color: #E5E7EB; border: none; background: transparent;")
+        self.btn_update_action.setText("Check Now")
+
+    def _on_update_btn(self) -> None:
+        if self._pending_update:
+            webbrowser.open(self._pending_update.download_url)
+        else:
+            self.lbl_update.setText("Checking GitHub Releases…")
+            self.check_updates_requested.emit()
+
     def _pick_wallpaper(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Select MP4 Live Wallpaper (max 50 MB)", "", "MP4 Videos (*.mp4)")
+        path, _ = QFileDialog.getOpenFileName(self, "Upload MP4 Live Wallpaper (max 50 MB)", "", "MP4 Videos (*.mp4)")
         if not path:
             return
         ok, msg = validate_mp4_wallpaper(path)
@@ -837,12 +941,9 @@ class SettingsWindow(QWidget):
         self.lbl_wp_status.setStyleSheet(f"color: {'#34D399' if ok else '#FB7185'};")
         if ok:
             self._settings.live_wallpaper_path = path
-            self._settings.live_wallpaper_enabled = True
-            self._loading = True
-            self.sw_wp_en.setChecked(True)
-            self._loading = False
             self.lbl_wp_path.setText(path)
-            self._commit()
+            self.lbl_wp_status.setText(f"Uploaded: {msg} — click 'Apply Wallpaper' to activate!")
+            self.db.save_settings(self._settings)
 
     def _clear_wallpaper(self) -> None:
         self._settings.live_wallpaper_path = ""
