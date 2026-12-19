@@ -1,0 +1,164 @@
+"""Pydantic v2 schemas for settings, widgets, telemetry, media, and API payloads."""
+from __future__ import annotations
+
+from typing import Literal
+from pydantic import BaseModel, Field
+
+ThemeId = Literal[
+    "obsidian",
+    "frosted_light",
+    "aurora",
+    "crimson",
+    "emerald",
+    "cyber_neon",
+    "stealth_rgb",
+    "valorant_pulse",
+    "matrix_acid",
+    "sunset_gold",
+]
+
+IslandStyle = Literal["floating_pill", "edge_notch"]
+CompanionMood = Literal["auto", "happy", "focused", "gaming", "chill", "sleepy"]
+WidgetType = Literal["clock", "system_pulse", "media_deck", "quick_note", "gaming_fps"]
+
+
+class WidgetConfig(BaseModel):
+    id: str
+    type: WidgetType
+    enabled: bool = True
+    left: int = 36
+    top: int = 96
+    locked: bool = False
+    note_text: str = "Welcome to NIMODOT v0.2\nAuto-saved to SQLite!"
+
+
+class PinnedApp(BaseModel):
+    id: str
+    name: str
+    path: str
+    arguments: str = ""
+    glyph: str = "📁"
+    accent: str = "#7DD3FC"
+    sort_order: int = 0
+
+
+class AppSettings(BaseModel):
+    # Appearance / Liquid Glass
+    theme: ThemeId = "obsidian"
+    glass_opacity: float = Field(default=0.72, ge=0.25, le=0.95)
+    enable_cursor_sheen: bool = True
+    enable_specular_border: bool = True
+    enable_animations: bool = True
+    animation_speed: float = Field(default=1.0, ge=0.5, le=2.0)
+
+    # Dynamic Island
+    island_enabled: bool = True
+    island_style: IslandStyle = "floating_pill"
+    island_top_offset: int = Field(default=10, ge=0, le=60)
+    island_auto_expand_hover: bool = True
+    island_show_clock: bool = True
+    island_show_visualizer: bool = True
+    island_show_fps_pill: bool = True
+    pomodoro_minutes: int = Field(default=25, ge=1, le=120)
+
+    # Gaming Mode / FPS Monitor
+    gaming_mode_auto: bool = True
+    gaming_fps_overlay: bool = False
+    gaming_show_gpu: bool = True
+
+    # Companion (Nimo Bot)
+    companion_enabled: bool = True
+    companion_name: str = "Nimo"
+    companion_mood: CompanionMood = "auto"
+    companion_follow_cursor: bool = True
+    companion_react_music: bool = True
+    companion_sleeping: bool = False
+    pet_count: int = 0
+
+    # Desktop Widgets
+    widgets_enabled: bool = True
+
+    # Custom Dock
+    dock_enabled: bool = True
+    dock_icon_size: int = Field(default=46, ge=34, le=62)
+    dock_bottom_margin: int = Field(default=12, ge=0, le=60)
+    dock_hover_magnification: bool = True
+    dock_show_running_apps: bool = True
+    dock_show_status_capsule: bool = True
+    hide_native_taskbar: bool = False
+
+    # General / API
+    launch_at_startup: bool = False
+    api_enabled: bool = True
+    api_port: int = Field(default=8765, ge=1024, le=65535)
+    first_run_completed: bool = False
+
+
+class SystemTelemetry(BaseModel):
+    cpu_percent: float = 0.0
+    ram_percent: float = 0.0
+    ram_used_gb: float = 0.0
+    ram_total_gb: float = 0.0
+    gpu_percent: float | None = None
+    gpu_temp_c: float | None = None
+    gpu_name: str = ""
+    fps_estimate: float = 0.0
+    frame_time_ms: float = 0.0
+    fps_source: str = "DWM Hz"
+    refresh_hz: int = 60
+    fullscreen_app: bool = False
+    active_window: str = "Desktop"
+    has_battery: bool = False
+    battery_percent: int = 100
+    is_charging: bool = True
+    net_down_mbps: float = 0.0
+    net_up_mbps: float = 0.0
+    volume_percent: int = 60
+    is_muted: bool = False
+    timestamp: float = 0.0
+
+
+class MediaState(BaseModel):
+    has_session: bool = False
+    is_playing: bool = False
+    title: str = "Nothing playing"
+    artist: str = "Play Spotify, YouTube or any media app"
+    source_app: str = ""
+
+
+class ShelfItem(BaseModel):
+    id: int | None = None
+    path: str
+    name: str
+    added_at: float = 0.0
+
+
+class SettingsPatch(BaseModel):
+    """Partial update payload accepted by PATCH /api/settings."""
+    theme: ThemeId | None = None
+    glass_opacity: float | None = Field(default=None, ge=0.25, le=0.95)
+    enable_cursor_sheen: bool | None = None
+    enable_specular_border: bool | None = None
+    enable_animations: bool | None = None
+    island_enabled: bool | None = None
+    island_style: IslandStyle | None = None
+    island_top_offset: int | None = Field(default=None, ge=0, le=60)
+    island_auto_expand_hover: bool | None = None
+    island_show_clock: bool | None = None
+    island_show_visualizer: bool | None = None
+    island_show_fps_pill: bool | None = None
+    gaming_mode_auto: bool | None = None
+    gaming_fps_overlay: bool | None = None
+    companion_enabled: bool | None = None
+    companion_name: str | None = None
+    companion_mood: CompanionMood | None = None
+    companion_follow_cursor: bool | None = None
+    companion_react_music: bool | None = None
+    companion_sleeping: bool | None = None
+    widgets_enabled: bool | None = None
+    dock_enabled: bool | None = None
+    dock_icon_size: int | None = Field(default=None, ge=34, le=62)
+    dock_hover_magnification: bool | None = None
+    dock_show_running_apps: bool | None = None
+    dock_show_status_capsule: bool | None = None
+    hide_native_taskbar: bool | None = None

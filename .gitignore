@@ -1,17 +1,19 @@
-## Ignore Visual Studio / .NET build artifacts
-[Bb]in/
-[Oo]bj/
-.vs/
-.vscode/
-*.user
-*.suo
-*.userosscache
-*.sln.docstates
-*.cache
-*.log
-*.tmp
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 
-# Publish output
+# Packaging / PyInstaller
+build/
+dist/
+*.spec
 publish/
 artifacts/
 
@@ -20,6 +22,14 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
-# User local runtime data
+# IDE
+.vs/
+.vscode/
+.idea/
+
+# Runtime data
+*.db
+*.db-wal
+*.db-shm
+*.log
 settings.json
-error.log

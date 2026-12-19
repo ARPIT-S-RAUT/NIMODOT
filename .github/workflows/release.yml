@@ -1,4 +1,4 @@
-name: Build & Release Windows EXE
+name: Build & Release Windows EXE (Python / PySide6)
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.1.0)'
+        description: 'Release tag (e.g. v0.2.0)'
         required: true
-        default: 'v0.1.0'
+        default: 'v0.2.0'
 
 permissions:
   contents: write
@@ -21,10 +21,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup .NET 8 SDK
-        uses: actions/setup-dotnet@v4
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
         with:
-          dotnet-version: '8.0.x'
+          python-version: '3.12'
+
+      - name: Install dependencies + PyInstaller
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
 
       - name: Determine release tag
         id: meta
@@ -37,28 +43,16 @@ jobs:
           }
           "tag=$tag" >> $env:GITHUB_OUTPUT
 
-      - name: Publish standalone single-file EXE
+      - name: Build single-file Windows EXE
+        id: build
         shell: pwsh
         run: |
           $tag = "${{ steps.meta.outputs.tag }}"
-          $out = "publish/win-x64"
-          dotnet publish src/NIMODOT/NIMODOT.csproj `
-            -c Release `
-            -r win-x64 `
-            --self-contained true `
-            -p:PublishSingleFile=true `
-            -p:IncludeNativeLibrariesForSelfExtract=true `
-            -p:EnableCompressionInSingleFile=true `
-            -p:DebugType=none `
-            -p:DebugSymbols=false `
-            -o $out
-
-          $exeName = "NIMODOT-$tag-win-x64.exe"
-          Copy-Item "$out/NIMODOT.exe" "publish/$exeName" -Force
-          $hash = (Get-FileHash "publish/$exeName" -Algorithm SHA256).Hash
-          "exe_name=$exeName" >> $env:GITHUB_OUTPUT
+          pyinstaller --noconfirm --onefile --windowed --name "NIMODOT-$tag-win-x64" run.py
+          $exePath = "dist/NIMODOT-$tag-win-x64.exe"
+          $hash = (Get-FileHash $exePath -Algorithm SHA256).Hash
+          "exe_name=NIMODOT-$tag-win-x64.exe" >> $env:GITHUB_OUTPUT
           "sha256=$hash" >> $env:GITHUB_OUTPUT
-        id: build
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
@@ -68,25 +62,18 @@ jobs:
           draft: false
           prerelease: false
           make_latest: true
-          files: publish/${{ steps.build.outputs.exe_name }}
+          files: dist/${{ steps.build.outputs.exe_name }}
           body: |
-            ## NIMODOT ${{ steps.meta.outputs.tag }}
+            ## NIMODOT ${{ steps.meta.outputs.tag }} — Full-Stack Python Edition
 
-            Download **`${{ steps.build.outputs.exe_name }}`** below and double-click to run.
-            **No installation and no .NET Runtime required** — everything is bundled inside a single Windows 10/11 (x64) executable.
+            Download **`${{ steps.build.outputs.exe_name }}`** below and double-click to run — no Python installation required!
 
-            ### Quick Start
-            1. Download `${{ steps.build.outputs.exe_name }}`
-            2. Double-click to launch *(if Windows SmartScreen shows "Unknown publisher", click **More info → Run anyway** — normal for unsigned indie builds)*
-            3. Hover or click the top **Dynamic Island** pill to expand it, drag desktop widgets anywhere, or double-click the **NIMODOT** tray icon for **Settings**
-
-            ### What's Included
-            - **Liquid Glass Dynamic Island / Notch** — Floating Pill & Edge Notch styles, spring animations, live media controls (GSMTC), equalizer bars, Pomodoro Focus timer, drag-and-drop File Shelf, and system gauges
-            - **Interactive Companion (`Nimo`)** — Cursor-tracking gaze, blinking, breathing, music-reactive bouncing, high-CPU/charging mood aura, sleep mode (`zzZ`), and click/pet reactions
-            - **Desktop Widgets** — Draggable, lockable Clock, System Pulse, Media Deck, and auto-saved Quick Note
-            - **Custom Glass Dock** — Start & Search triggers, pinned launchers, live running apps with icons & hover magnification, status capsule, and optional safe auto-restoring native taskbar hide
-            - **5 Liquid Glass Themes** — Obsidian, Frosted Light, Aurora, Crimson, Emerald
+            ### Highlights
+            - **PySide6 + Liquid Glass UI** with cursor-tracking sheen, specular rims, spring animations, and **10 themes** (5 Classic + 5 Gaming including **Cyber Neon**, **Stealth RGB**, **Valorant Pulse**, **Matrix Acid**, **Sunset Gold**)
+            - **Brand-new Nimo Bot Face** with glowing visor eyes, cursor gaze, music dance, Game Mode laser brows, sleep Zzz drift & click heart/sparkle particles
+            - **Gaming FPS HUD** (auto-hooks RTSS if present, otherwise live DWM refresh pacing + NVIDIA GPU telemetry)
+            - **Local FastAPI REST & WebSocket API** at `http://127.0.0.1:8765/docs`
+            - **SQLite Persistence** (`%AppData%\NIMODOT\nimodot.db`)
 
             ### Integrity
-            - **SHA-256 (`${{ steps.build.outputs.exe_name }}`):** `${{ steps.build.outputs.sha256 }}`
-            - **Config location:** `%AppData%\NIMODOT\settings.json`
+            - **SHA-256:** `${{ steps.build.outputs.sha256 }}`

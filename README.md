@@ -1,31 +1,69 @@
 # NIMODOT
 
-> **Direct Download (Windows 10/11 x64):** [**Download NIMODOT v0.1.0 (.exe)**](https://github.com/ARPIT-S-RAUT/NIMODOT/releases/latest/download/NIMODOT-v0.1.0-win-x64.exe) — *self-contained single file, no .NET install required!*  
-> Browse all versions on the [Releases page](https://github.com/ARPIT-S-RAUT/NIMODOT/releases).
+> **Full-Stack Python Edition (`v0.2.0`)** — The previous C#/.NET 8 release (`v0.1.0`) is preserved on the [`v1-csharp`](https://github.com/ARPIT-S-RAUT/NIMODOT/tree/v1-csharp) branch and [`v0.1.0` Release](https://github.com/ARPIT-S-RAUT/NIMODOT/releases/tag/v0.1.0).  
+> **Download Windows EXE (`v0.1.0`):** [**Download Latest**](https://github.com/ARPIT-S-RAUT/NIMODOT/releases/latest)
 
-An independent, free, native Windows 10/11 desktop enhancement suite featuring:
-
-- **Liquid Glass Dynamic Island / Notch** — Spring-animated floating pill or edge-docked notch with DWM acrylic/blur backdrop, specular rim highlights, cursor-tracking caustic sheen, live media controls (GSMTC), Focus/Pomodoro timer, quick volume controls, and a drag-and-drop File Shelf.
-- **NIMODOT Companion** — An expressive, living dot companion nestled in the island that blinks, follows your cursor, bounces to music playback, reacts to system load and battery charging, and responds to clicks and pets.
-- **Liquid Glass Desktop Widgets** — Draggable, auto-positioned translucent cards for **Clock**, **System Pulse** (CPU/RAM/Battery), **Media Deck**, and **Quick Note** (auto-saved).
-- **Custom Glass Taskbar / Dock** — Floating Liquid Glass dock with Start/Search launchers, pinned apps, live running windows with active indicators, hover magnification, system tray status capsule (volume, battery, clock), and an optional safe native Windows taskbar auto-hide toggle.
-- **Settings Hub & System Tray** — Live-updating configuration window for Glass themes (Obsidian, Frosted Light, Aurora, Crimson, Emerald), opacity, Island style/position, Companion mood/behavior, Widgets, Dock, and Launch at Startup.
+An independent, free, native **Windows 10/11** desktop enhancement suite featuring a **Liquid Glass Dynamic Island**, **Gaming FPS HUD**, **expressive Nimo bot companion**, **desktop widgets**, **custom glass dock**, **SQLite persistence**, and a **local FastAPI REST + WebSocket API**.
 
 ## Tech Stack
 
-- **C# / .NET 8** (`net8.0-windows10.0.19041.0`)
-- **WPF** with `PerMonitorV2` DPI awareness
-- **Win32 / DWM Composition** (`SetWindowCompositionAttribute`, `DwmSetWindowAttribute`, CoreAudio COM, `Shell_TrayWnd` safe restore)
-- **WinRT GSMTC** (`GlobalSystemMediaTransportControlsSessionManager`) for native Windows media integration
+- **Desktop UI:** `PySide6` (Qt 6) with custom `QPainter` Liquid Glass rendering & `QPropertyAnimation` spring physics
+- **Backend API:** `FastAPI` + `Uvicorn` + `WebSocket` live telemetry stream (`http://127.0.0.1:8765/docs`)
+- **Validation:** `Pydantic v2` models (`AppSettings`, `SystemTelemetry`, `WidgetConfig`, `PinnedApp`, `SettingsPatch`)
+- **Persistence:** `SQLite` (WAL mode) storing settings, widget layouts, pinned dock launchers, stashed shelf files & telemetry history (`%AppData%\NIMODOT\nimodot.db`)
+- **OS Integration:** Win32 / DWM `ctypes`, `psutil`, RTSS shared-memory FPS hook, NVIDIA GPU polling (`nvidia-smi`), and safe auto-restoring `Shell_TrayWnd` taskbar control
 
-## Build & Run
+## Architecture
 
-```powershell
-dotnet restore
-dotnet build -c Release
-dotnet run --project src\NIMODOT\NIMODOT.csproj
+```text
+nimodot/
+├── core/
+│   ├── models.py       # Pydantic v2 schemas
+│   ├── themes.py       # 10 Classic & Gaming Liquid Glass themes
+│   ├── database.py     # SQLite repository layer
+│   └── events.py       # Qt Signal event bus
+├── api/
+│   └── server.py       # FastAPI REST API + /ws/live WebSocket stream
+├── services/
+│   ├── win32.py        # ctypes Win32/DWM, fullscreen game detection, startup
+│   ├── monitor.py      # CPU, RAM, GPU, Net, Battery & Gaming FPS monitor
+│   ├── media.py        # Media playback controls & player detection
+│   └── taskbar.py      # Window enumeration, HICON->QPixmap, safe taskbar toggle
+└── ui/
+    ├── glass.py        # LiquidGlassPanel (caustic dome, sheen, RGB chroma rim)
+    ├── companion.py    # Brand-new expressive NimoBot custom QPainter face
+    ├── island.py       # Spring-animated Dynamic Island + Gaming FPS tab
+    ├── widgets.py      # Draggable Clock, System, Media, Gaming FPS & Note widgets
+    ├── dock.py         # Floating Glass Dock with hover magnification & live apps
+    ├── settings_window.py  # Companion Hub (themes, FPS, pinned editor, API docs)
+    └── tray.py         # Vector system tray icon & menu
 ```
 
-## Safety Guarantee
+## 10 Liquid Glass Themes
 
-If you enable **Hide Native Windows Taskbar**, NIMODOT automatically restores the native Windows taskbar on clean exit, unhandled exceptions, or via the system tray menu (`Restore Windows Taskbar`).
+- **Classic:** Obsidian, Frosted Light, Aurora, Crimson, Emerald
+- **Gaming & RGB:** Cyber Neon, Stealth RGB *(live chroma breathing rim)*, Valorant Pulse, Matrix Acid, Sunset Gold
+
+## Run From Source
+
+```powershell
+py -3.14 -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python run.py
+```
+
+## Local API Endpoints
+
+While NIMODOT is running, open **[http://127.0.0.1:8765/docs](http://127.0.0.1:8765/docs)** for interactive Swagger docs:
+
+- `GET /api/health` — app version, WS client count, SQLite stats
+- `GET /api/themes` — all 10 Classic & Gaming theme palettes
+- `GET /api/settings` / `PATCH /api/settings` — read & live-update UI settings
+- `GET /api/telemetry` / `GET /api/telemetry/history` — live CPU/RAM/GPU/FPS + SQLite history
+- `GET /api/media` / `POST /api/media/{playpause|next|prev}` — playback control
+- `GET /api/widgets` / `PUT /api/widgets/{id}` — manage desktop widgets
+- `GET /api/pinned-apps` / `POST /api/pinned-apps` / `DELETE /api/pinned-apps/{id}` — customize dock launchers
+- `GET /api/shelf` / `DELETE /api/shelf` — manage Dynamic Island File Shelf
+- `POST /api/companion/pet` — boop **Nimo** remotely
+- `WS /ws/live` — real-time JSON stream of settings, media & telemetry
