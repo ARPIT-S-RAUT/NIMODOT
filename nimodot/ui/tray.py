@@ -1,10 +1,10 @@
-"""Custom-drawn vector system tray icon and quick menu for NIMODOT."""
+"""Custom-drawn vector system tray icon matching the plump peeking Nimo mascot."""
 from __future__ import annotations
 
 import webbrowser
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import QAction, QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 
@@ -14,27 +14,48 @@ def create_nimodot_tray_icon() -> QIcon:
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    p.translate(30, 36)
 
-    glow = QRadialGradient(QPointF(32, 32), 30)
-    glow.setColorAt(0.0, QColor(0, 245, 255, 190))
-    glow.setColorAt(1.0, QColor(0, 245, 255, 0))
+    ink = QColor("#08090C")
+    # Ears
+    p.setPen(QPen(ink, 2.0))
+    p.setBrush(QColor("#F3F4F6"))
+    p.drawEllipse(QRectF(-25, -7, 11, 16))
+    p.drawEllipse(QRectF(14, -7, 11, 16))
+
+    # Head
+    head = QRectF(-21, -18, 42, 35)
+    g = QLinearGradient(head.left(), head.top(), head.left(), head.bottom())
+    g.setColorAt(0.0, QColor("#FFFFFF"))
+    g.setColorAt(1.0, QColor("#D5DAE2"))
+    p.setBrush(g)
+    p.drawEllipse(head)
+
+    # Black visor
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(glow)
-    p.drawEllipse(2, 2, 60, 60)
+    p.setBrush(QColor("#050608"))
+    p.drawRoundedRect(QRectF(-15.5, -10.5, 31, 21), 9.5, 9.5)
 
-    body = QRectF(10, 14, 44, 36)
-    grad = QLinearGradient(body.topLeft(), body.bottomRight())
-    grad.setColorAt(0.0, QColor("#334155"))
-    grad.setColorAt(1.0, QColor("#090D16"))
-    p.setBrush(grad)
-    p.setPen(QPen(QColor("#00F5FF"), 2.4))
-    p.drawRoundedRect(body, 14, 14)
+    # Happy ^ ^ white arcs
+    p.setPen(QPen(QColor("#FFFFFF"), 3.1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    for cx in (-7.2, 7.2):
+        arc = QPainterPath()
+        arc.moveTo(cx - 4.2, 2.0)
+        arc.quadTo(cx, -4.4, cx + 4.2, 2.0)
+        p.drawPath(arc)
 
-    # Bright visor eyes
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#7DD3FC"))
-    p.drawRoundedRect(20, 26, 8, 12, 4, 4)
-    p.drawRoundedRect(36, 26, 8, 12, 4, 4)
+    # Two little peeking paws
+    p.setPen(QPen(ink, 2.0))
+    p.setBrush(QColor("#FFFFFF"))
+    p.drawEllipse(QRectF(-18, 10, 14, 9.5))
+    p.drawEllipse(QRectF(4, 10, 14, 9.5))
+
+    # Upper-right white reaction ticks
+    p.setPen(QPen(QColor("#FFFFFF"), 3.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawLine(QPointF(17, -18), QPointF(19.5, -26))
+    p.drawLine(QPointF(21.5, -15), QPointF(28.5, -19.5))
+
     p.end()
     return QIcon(pm)
 

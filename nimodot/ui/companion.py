@@ -1,4 +1,4 @@
-"""Brand-new expressive animated NimoBot face painted with crisp QPainter vectors."""
+"""Expressive animated NimoBot mascot faithfully styled after the user's reference design."""
 from __future__ import annotations
 
 import math
@@ -7,7 +7,16 @@ import time
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QRadialGradient,
+)
 from PySide6.QtWidgets import QWidget
 
 from ..core.themes import get_theme
@@ -27,11 +36,11 @@ class SparkParticle:
 
 
 class NimoBotWidget(QWidget):
-    """Expressive animated bot companion living in the Dynamic Island & Settings Hub."""
+    """Plump white peeking Nimo bot with black visor, ear cups, little paws & reaction ticks."""
 
     petted = Signal(str)
 
-    def __init__(self, size: int = 38, parent: QWidget | None = None) -> None:
+    def __init__(self, size: int = 40, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setFixedSize(size, size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -49,9 +58,10 @@ class NimoBotWidget(QWidget):
         self._hovered = False
 
         self._phase = random.uniform(0, 6.28)
-        self._blink_timer = 2.5
-        self._blink_progress = 0.0  # 0 open, 1 closed
+        self._blink_timer = 2.6
+        self._blink_progress = 0.0
         self._happy_timer = 0.0
+        self._tick_pop = 0.0  # upper-right reaction rays intensity (0..1)
         self._squish = 0.0
         self._gaze_x = 0.0
         self._gaze_y = 0.0
@@ -60,7 +70,7 @@ class NimoBotWidget(QWidget):
         self.current_mood_label = "Ready"
 
         self._timer = QTimer(self)
-        self._timer.setInterval(33)  # ~30 FPS butter-smooth
+        self._timer.setInterval(33)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
@@ -115,8 +125,9 @@ class NimoBotWidget(QWidget):
         self.current_mood_label = labels.get(self._effective_mood(), "Ready")
 
     def trigger_pet_burst(self) -> str:
-        self._happy_timer = 1.9
+        self._happy_timer = 2.2
         self._squish = 1.0
+        self._tick_pop = 1.0
         cx, cy = self.width() / 2, self.height() / 2
         for _ in range(7):
             angle = random.uniform(-math.pi, 0)
@@ -129,7 +140,7 @@ class NimoBotWidget(QWidget):
                     vy=math.sin(angle) * speed - 8,
                     life=0.0,
                     max_life=random.uniform(0.65, 1.05),
-                    kind="heart" if random.random() < 0.4 else "dot",
+                    kind="heart" if random.random() < 0.45 else "dot",
                 )
             )
         self._compute_mood_label()
@@ -137,10 +148,11 @@ class NimoBotWidget(QWidget):
             return random.choice(["zzZ… five more mins…", "mrrp~ cozy!", "sleepy boop!"])
         if self._is_gaming:
             return random.choice(["GLHF! Locked in!", "High FPS vibes!", "Focus up!"])
-        return random.choice(["Boop! ✨", "Nimo loves that!", "Let's build!", "Good vibes~", "You got this!"])
+        return random.choice(["Boop! ✨", "Yay!!", "Let's build!", "Good vibes~", "You got this!"])
 
     def enterEvent(self, event) -> None:
         self._hovered = True
+        self._tick_pop = max(self._tick_pop, 0.9)
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:
@@ -158,7 +170,7 @@ class NimoBotWidget(QWidget):
     def _tick(self) -> None:
         dt = 0.033
         mood = self._effective_mood()
-        speed = 1.6 if mood == "sleepy" else (7.2 if mood == "music" else (3.6 if mood == "gaming" else 2.7))
+        speed = 1.6 if mood == "sleepy" else (7.0 if mood == "music" else (3.5 if mood == "gaming" else 2.5))
         self._phase += dt * speed
 
         if self._happy_timer > 0:
@@ -166,17 +178,21 @@ class NimoBotWidget(QWidget):
             if self._happy_timer == 0:
                 self._compute_mood_label()
 
+        # Reaction ticks stay visible in Happy / Hover / Gaming / Music
+        target_tick = 1.0 if (mood in ("happy", "gaming", "music") or self._hovered) else 0.0
+        self._tick_pop += (target_tick - self._tick_pop) * 0.16
+
         if self._squish > 0:
             self._squish = max(0.0, self._squish - dt * 3.8)
 
-        # Blink cycle
-        if mood != "sleepy" and mood != "happy":
+        # Natural blink
+        if mood not in ("sleepy", "happy"):
             self._blink_timer -= dt
             if self._blink_timer <= 0:
                 self._blink_progress = 1.0
-                self._blink_timer = random.uniform(2.3, 5.2)
+                self._blink_timer = random.uniform(2.5, 5.2)
             elif self._blink_progress > 0:
-                self._blink_progress = max(0.0, self._blink_progress - dt * 6.5)
+                self._blink_progress = max(0.0, self._blink_progress - dt * 6.8)
         else:
             self._blink_progress = 0.0
 
@@ -188,7 +204,7 @@ class NimoBotWidget(QWidget):
                 self._particles.append(
                     SparkParticle(
                         x=self.width() * 0.72,
-                        y=self.height() * 0.28,
+                        y=self.height() * 0.25,
                         vx=random.uniform(3, 8),
                         vy=-random.uniform(14, 22),
                         life=0.0,
@@ -197,7 +213,6 @@ class NimoBotWidget(QWidget):
                     )
                 )
 
-        # Update particles
         alive: list[SparkParticle] = []
         for p in self._particles:
             p.life += dt
@@ -219,35 +234,32 @@ class NimoBotWidget(QWidget):
                 dist = math.hypot(dx, dy)
                 if dist > 4:
                     reach = min(1.0, dist / 280.0)
-                    tx = (dx / dist) * reach * (self.width() * 0.085)
-                    ty = (dy / dist) * reach * (self.height() * 0.065)
+                    tx = (dx / dist) * reach * (self.width() * 0.055)
+                    ty = (dy / dist) * reach * (self.height() * 0.042)
                     self._gaze_x += (tx - self._gaze_x) * 0.22
                     self._gaze_y += (ty - self._gaze_y) * 0.22
             except Exception:
                 pass
         else:
-            self._gaze_x *= 0.86
-            self._gaze_y *= 0.86
+            self._gaze_x *= 0.85
+            self._gaze_y *= 0.85
 
         self.update()
 
-    def _accent_for_mood(self, mood: str) -> QColor:
+    def _eye_color(self, mood: str) -> QColor:
         t = get_theme(self._theme_id)
         if t.is_rgb:
-            return rgb_chroma_color(time.monotonic() * 0.28, 0.9, 1.0)
-        if mood == "happy":
-            return QColor("#F472B6")
+            return rgb_chroma_color(time.monotonic() * 0.28, 0.75, 1.0)
         if mood == "gaming":
             return QColor(t.accent_hex) if t.category == "Gaming" else QColor("#00F5FF")
         if mood == "focused":
             return QColor("#FBBF24")
         if mood == "music":
-            return QColor("#34D399")
+            return QColor("#6EE7B7")
         if mood == "sleepy":
-            return QColor("#818CF8")
-        if self._is_charging:
-            return QColor("#2DD4BF")
-        return QColor(t.bot_eye_hex)
+            return QColor("#C7D2FE")
+        # Iconic pure crisp white eyes matching the user's reference!
+        return QColor("#FFFFFF")
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -256,163 +268,201 @@ class NimoBotWidget(QWidget):
         w, h = float(self.width()), float(self.height())
         s = min(w, h)
         mood = self._effective_mood()
-        t = get_theme(self._theme_id)
-        accent = self._accent_for_mood(mood)
+        eye_col = self._eye_color(mood)
+        ink = QColor("#08090C")
+        outline_w = max(1.0, s * 0.030)
 
-        # Idle bounce + click squish
-        bob = math.sin(self._phase) * (s * 0.032 if mood != "music" else s * 0.055)
-        sx = 1.0 + math.sin(self._phase) * 0.025 + self._squish * 0.22
-        sy = 1.0 - math.sin(self._phase) * 0.025 - self._squish * 0.16
+        # Gentle breathing / music bounce + squish on click
+        bob = math.sin(self._phase) * (s * (0.022 if mood != "music" else 0.048))
+        sx = 1.0 + math.sin(self._phase) * 0.022 + self._squish * 0.18
+        sy = 1.0 - math.sin(self._phase) * 0.022 - self._squish * 0.14
 
         painter.save()
-        painter.translate(w / 2.0, h / 2.0 + bob)
+        # Slightly shift down so upper-right reaction rays have breathing room
+        painter.translate(w * 0.48, h * 0.56 + bob)
         painter.scale(sx, sy)
 
-        # 1. Soft outer aura glow
-        aura_r = s * 0.50
-        aura = QRadialGradient(QPointF(0, 0), aura_r)
-        aura.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 115 if (self._hovered or mood == "gaming") else 78))
-        aura.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 0))
-        painter.setBrush(aura)
+        # Subtle soft aura glow behind Nimo in Gaming/Music/RGB modes
+        if mood in ("gaming", "music", "happy") or get_theme(self._theme_id).is_rgb:
+            aura_r = s * 0.52
+            aura = QRadialGradient(QPointF(0, 0), aura_r)
+            aura.setColorAt(0.0, QColor(eye_col.red(), eye_col.green(), eye_col.blue(), 88))
+            aura.setColorAt(1.0, QColor(eye_col.red(), eye_col.green(), eye_col.blue(), 0))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(aura)
+            painter.drawEllipse(QPointF(0, 0), aura_r, aura_r)
+
+        # Helper: glossy plump white gradient (matches the soft cel-shaded reference!)
+        def white_body_grad(rect: QRectF) -> QLinearGradient:
+            g = QLinearGradient(rect.left(), rect.top(), rect.left(), rect.bottom())
+            g.setColorAt(0.0, QColor("#FFFFFF"))
+            g.setColorAt(0.68, QColor("#F3F4F6"))
+            g.setColorAt(1.0, QColor("#D5DAE2"))
+            return g
+
+        # ── 1. Two chubby rounded white ear cups (behind head sides) ──
+        ear_bob = math.sin(self._phase * 2.0) * (s * 0.025) if mood == "music" else 0.0
+        left_ear = QRectF(-s * 0.415, -s * 0.11 + ear_bob, s * 0.18, s * 0.25)
+        right_ear = QRectF(s * 0.235, -s * 0.11 - ear_bob, s * 0.18, s * 0.25)
+        painter.setPen(QPen(ink, outline_w))
+        for ear_rect, tilt in ((left_ear, -12.0), (right_ear, 12.0)):
+            painter.save()
+            painter.translate(ear_rect.center())
+            painter.rotate(tilt)
+            local = QRectF(-ear_rect.width() / 2, -ear_rect.height() / 2, ear_rect.width(), ear_rect.height())
+            painter.setBrush(white_body_grad(local))
+            painter.drawEllipse(local)
+            painter.restore()
+
+        # ── 2. Plump marshmallow white bean head ──
+        head = QRectF(-s * 0.34, -s * 0.29, s * 0.68, s * 0.56)
+        painter.setBrush(white_body_grad(head))
+        painter.setPen(QPen(ink, outline_w))
+        painter.drawEllipse(head)
+
+        # Soft bottom shadow crescent on head
+        painter.save()
+        clip_h = QPainterPath()
+        clip_h.addEllipse(head.adjusted(outline_w * 0.5, outline_w * 0.5, -outline_w * 0.5, -outline_w * 0.5))
+        painter.setClipPath(clip_h)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(QPointF(0, 0), aura_r, aura_r)
+        painter.setBrush(QColor(180, 188, 204, 65))
+        painter.drawEllipse(QRectF(-s * 0.34, s * 0.14, s * 0.68, s * 0.24))
+        painter.restore()
 
-        # 2. Cute tiny bot ear/antenna nubs
-        ear_w = s * 0.09
-        ear_h = s * 0.20
-        ear_y = -ear_h * 0.5
-        painter.setBrush(QColor(accent.red(), accent.green(), accent.blue(), 220))
-        painter.drawRoundedRect(QRectF(-s * 0.43, ear_y, ear_w, ear_h), ear_w / 2, ear_w / 2)
-        painter.drawRoundedRect(QRectF(s * 0.43 - ear_w, ear_y, ear_w, ear_h), ear_w / 2, ear_w / 2)
-
-        # Tiny glowing top antenna dot (pulses with music / gaming)
-        ant_h = s * 0.08
-        painter.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 190), max(1.0, s * 0.032)))
-        painter.drawLine(QPointF(0, -s * 0.30), QPointF(0, -s * 0.30 - ant_h))
+        # ── 3. Iconic pitch-black rounded pill visor screen ──
+        visor = QRectF(-s * 0.255, -s * 0.165, s * 0.51, s * 0.335)
+        painter.setBrush(QColor("#050608"))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(accent)
-        dot_r = s * (0.048 if mood != "music" else 0.056 + 0.015 * math.sin(self._phase * 2))
-        painter.drawEllipse(QPointF(0, -s * 0.30 - ant_h), dot_r, dot_r)
-
-        # 3. Sleek rounded bot chassis shell (squircle pill!)
-        body = QRectF(-s * 0.37, -s * 0.31, s * 0.74, s * 0.62)
-        shell_grad = QLinearGradient(body.topLeft(), body.bottomRight())
-        shell_grad.setColorAt(0.0, QColor("#334155") if not t.is_light else QColor("#E2E8F0"))
-        shell_grad.setColorAt(0.6, QColor("#111827") if not t.is_light else QColor("#94A3B8"))
-        shell_grad.setColorAt(1.0, QColor("#05080F") if not t.is_light else QColor("#64748B"))
-        painter.setBrush(shell_grad)
-        painter.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 220), max(1.1, s * 0.032)))
-        painter.drawRoundedRect(body, s * 0.24, s * 0.24)
-
-        # 4. Glossy inner visor screen
-        visor = body.adjusted(s * 0.075, s * 0.085, -s * 0.075, -s * 0.085)
-        painter.setBrush(QColor(t.bot_visor_hex))
-        painter.setPen(QPen(QColor(255, 255, 255, 36), 0.75))
         painter.drawRoundedRect(visor, s * 0.16, s * 0.16)
 
-        # Subtle diagonal visor reflection glint
-        glint = QPainterPath()
-        glint.moveTo(visor.left() + visor.width() * 0.12, visor.top() + visor.height() * 0.08)
-        glint.lineTo(visor.left() + visor.width() * 0.45, visor.top() + visor.height() * 0.08)
-        glint.lineTo(visor.left() + visor.width() * 0.22, visor.top() + visor.height() * 0.42)
-        glint.lineTo(visor.left() + visor.width() * 0.08, visor.top() + visor.height() * 0.42)
-        glint.closeSubpath()
-        painter.setBrush(QColor(255, 255, 255, 26))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawPath(glint)
-
-        # 5. Expressive face (shifts subtly toward cursor)
+        # ── 4. Bold expressive eyes inside visor ──
+        painter.save()
         painter.translate(self._gaze_x, self._gaze_y)
-        eye_x_off = visor.width() * 0.23
-        eye_y = -visor.height() * 0.06
-        eye_w = visor.width() * 0.20
-        eye_h = visor.height() * 0.36
+        ex_off = s * 0.108
+        ey = -s * 0.005
 
-        if mood == "sleepy":
-            # Soft closed curved sleep eyes
-            pen = QPen(accent, max(1.4, s * 0.046), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        if mood == "happy":
+            # EXACT bold rounded ^ ^ happy arcs from the user's reference!
+            pen = QPen(eye_col, max(1.8, s * 0.056), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
             for side in (-1, 1):
-                ex = side * eye_x_off
-                p = QPainterPath()
-                p.moveTo(ex - eye_w * 0.55, eye_y + eye_h * 0.08)
-                p.quadTo(ex, eye_y + eye_h * 0.34, ex + eye_w * 0.55, eye_y + eye_h * 0.08)
-                painter.drawPath(p)
+                cx = side * ex_off
+                arc = QPainterPath()
+                arc.moveTo(cx - s * 0.068, ey + s * 0.032)
+                arc.quadTo(cx, ey - s * 0.068, cx + s * 0.068, ey + s * 0.032)
+                painter.drawPath(arc)
 
-        elif mood == "happy":
-            # Joyful ^ ^ eyes + blush cheeks + cute smile!
-            pen = QPen(accent, max(1.5, s * 0.05), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        elif mood == "sleepy":
+            pen = QPen(eye_col, max(1.6, s * 0.048), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
             for side in (-1, 1):
-                ex = side * eye_x_off
-                p = QPainterPath()
-                p.moveTo(ex - eye_w * 0.6, eye_y + eye_h * 0.14)
-                p.quadTo(ex, eye_y - eye_h * 0.42, ex + eye_w * 0.6, eye_y + eye_h * 0.14)
-                painter.drawPath(p)
-            # Blush cheeks
+                cx = side * ex_off
+                arc = QPainterPath()
+                arc.moveTo(cx - s * 0.058, ey + s * 0.005)
+                arc.quadTo(cx, ey + s * 0.060, cx + s * 0.058, ey + s * 0.005)
+                painter.drawPath(arc)
+
+        elif mood == "music":
+            # Happy singing/jamming arcs with gentle rhythm tilt
+            pen = QPen(eye_col, max(1.7, s * 0.052), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            wiggle = math.sin(self._phase) * s * 0.015
+            for side in (-1, 1):
+                cx = side * ex_off
+                arc = QPainterPath()
+                arc.moveTo(cx - s * 0.060, ey + s * 0.025 + side * wiggle)
+                arc.quadTo(cx, ey - s * 0.058, cx + s * 0.060, ey + s * 0.025 - side * wiggle)
+                painter.drawPath(arc)
+
+        elif mood in ("gaming", "focused"):
+            # Sharp determined visor eyes with slight slant
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(251, 113, 133, 165))
-            painter.drawEllipse(QPointF(-eye_x_off * 1.15, eye_y + visor.height() * 0.26), s * 0.055, s * 0.032)
-            painter.drawEllipse(QPointF(eye_x_off * 1.15, eye_y + visor.height() * 0.26), s * 0.055, s * 0.032)
-            # Little smile
-            painter.setPen(QPen(accent, max(1.1, s * 0.034), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            smile = QPainterPath()
-            smile.moveTo(-visor.width() * 0.12, visor.height() * 0.18)
-            smile.quadTo(0, visor.height() * 0.30, visor.width() * 0.12, visor.height() * 0.18)
-            painter.drawPath(smile)
+            painter.setBrush(eye_col)
+            for side in (-1, 1):
+                painter.save()
+                painter.translate(side * ex_off, ey + s * 0.008)
+                painter.rotate(side * 12.0)
+                eh = s * 0.088 * max(0.2, 1.0 - self._blink_progress * 0.85)
+                ew = s * 0.115
+                painter.drawRoundedRect(QRectF(-ew / 2, -eh / 2, ew, eh), eh / 2, eh / 2)
+                painter.restore()
+
+        elif mood == "chill":
+            pen = QPen(eye_col, max(1.7, s * 0.050), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            for side in (-1, 1):
+                cx = side * ex_off
+                painter.drawLine(QPointF(cx - s * 0.052, ey + s * 0.01), QPointF(cx + s * 0.052, ey + s * 0.01))
 
         else:
-            # Crisp glowing pill eyes (narrowed for Gaming / Focused!)
-            scale_y = max(0.14, 1.0 - self._blink_progress * 0.92)
-            if mood == "gaming":
-                scale_y *= 0.72
-            elif mood == "focused":
-                scale_y *= 0.78
-
-            eh = eye_h * scale_y
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(accent))
-            for side in (-1, 1):
-                ex = side * eye_x_off
-                painter.drawRoundedRect(QRectF(ex - eye_w / 2, eye_y - eh / 2, eye_w, eh), eye_w / 2, min(eh / 2, eye_w / 2))
-                # Tiny bright glint inside each eye when open
-                if scale_y > 0.45:
-                    painter.setBrush(QColor(255, 255, 255, 210))
-                    painter.drawEllipse(QPointF(ex - eye_w * 0.16, eye_y - eh * 0.20), eye_w * 0.18, eh * 0.14)
-                    painter.setBrush(QBrush(accent))
-
-            # Subtle angry-cute / laser-focused brows for Gaming & High-CPU!
-            if mood in ("gaming", "focused"):
-                brow_pen = QPen(accent, max(1.1, s * 0.036), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-                painter.setPen(brow_pen)
-                painter.drawLine(QPointF(-eye_x_off - eye_w * 0.45, eye_y - eye_h * 0.52), QPointF(-eye_x_off + eye_w * 0.4, eye_y - eye_h * 0.34))
-                painter.drawLine(QPointF(eye_x_off + eye_w * 0.45, eye_y - eye_h * 0.52), QPointF(eye_x_off - eye_w * 0.4, eye_y - eye_h * 0.34))
-
-            # Tiny subtle mouth line / smile
-            mouth_pen = QPen(QColor(accent.red(), accent.green(), accent.blue(), 190), max(1.0, s * 0.03), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-            painter.setPen(mouth_pen)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            if mood == "music":
-                painter.setBrush(accent)
-                painter.drawEllipse(QPointF(0, visor.height() * 0.21), s * 0.042, s * 0.036)
-            elif mood == "gaming":
-                painter.drawLine(QPointF(-visor.width() * 0.10, visor.height() * 0.22), QPointF(visor.width() * 0.10, visor.height() * 0.20))
+            # Friendly bold arched eyes / rounded pill eyes (blinks softly)
+            if self._blink_progress > 0.35:
+                pen = QPen(eye_col, max(1.6, s * 0.050), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+                painter.setPen(pen)
+                for side in (-1, 1):
+                    cx = side * ex_off
+                    painter.drawLine(QPointF(cx - s * 0.056, ey + s * 0.015), QPointF(cx + s * 0.056, ey + s * 0.015))
             else:
-                smile = QPainterPath()
-                smile.moveTo(-visor.width() * 0.09, visor.height() * 0.19)
-                smile.quadTo(0, visor.height() * 0.27, visor.width() * 0.09, visor.height() * 0.19)
-                painter.drawPath(smile)
+                pen = QPen(eye_col, max(1.7, s * 0.054), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+                painter.setPen(pen)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                for side in (-1, 1):
+                    cx = side * ex_off
+                    arc = QPainterPath()
+                    arc.moveTo(cx - s * 0.062, ey + s * 0.030)
+                    arc.quadTo(cx, ey - s * 0.058, cx + s * 0.062, ey + s * 0.030)
+                    painter.drawPath(arc)
 
         painter.restore()
 
-        # 6. Floating sparkle / heart / Zzz particles
+        # ── 5. Two adorable plump little white paws peeking in front! ──
+        paw_l_y = (math.sin(self._phase * 2.0) * s * 0.030) if mood == "music" else 0.0
+        paw_r_y = (-math.sin(self._phase * 2.0) * s * 0.030) if mood == "music" else 0.0
+        if mood == "sleepy":
+            paw_l_y = paw_r_y = s * 0.025
+
+        paw_w, paw_h = s * 0.24, s * 0.16
+        left_paw = QRectF(-s * 0.295, s * 0.155 + paw_l_y, paw_w, paw_h)
+        right_paw = QRectF(s * 0.055, s * 0.155 + paw_r_y, paw_w, paw_h)
+
+        painter.setPen(QPen(ink, outline_w * 1.05))
+        for paw_rect, tilt in ((left_paw, -6.0), (right_paw, 6.0)):
+            painter.save()
+            painter.translate(paw_rect.center())
+            painter.rotate(tilt)
+            local = QRectF(-paw_rect.width() / 2, -paw_rect.height() / 2, paw_rect.width(), paw_rect.height())
+            painter.setBrush(white_body_grad(local))
+            painter.drawEllipse(local)
+            painter.restore()
+
+        # ── 6. Two iconic white reaction ticks popping off upper-right! ──
+        if self._tick_pop > 0.04:
+            sc = 0.65 + 0.35 * self._tick_pop
+            alpha = int(max(0, min(255, self._tick_pop * 255)))
+            tick_color = eye_col if mood in ("gaming", "music") else QColor(255, 255, 255)
+            tick_color.setAlpha(alpha)
+            painter.save()
+            painter.translate(s * 0.29, -s * 0.29)
+            painter.scale(sc, sc)
+            painter.setPen(QPen(tick_color, max(2.2, s * 0.068), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            # Left vertical-ish tick
+            painter.drawLine(QPointF(0, 0), QPointF(s * 0.030, -s * 0.105))
+            # Right angled tick
+            painter.drawLine(QPointF(s * 0.068, s * 0.034), QPointF(s * 0.158, -s * 0.022))
+            painter.restore()
+
+        painter.restore()
+
+        # ── 7. Floating sparkle / heart / Zzz particles ──
         for p in self._particles:
             ratio = 1.0 - (p.life / p.max_life)
             alpha = int(max(0, min(255, ratio * 255)))
             if p.kind == "z":
-                painter.setPen(QColor(accent.red(), accent.green(), accent.blue(), alpha))
+                painter.setPen(QColor(220, 232, 255, alpha))
                 painter.setFont(QFont("Segoe UI", max(7, int(s * 0.22)), QFont.Weight.Bold))
                 painter.drawText(QPointF(p.x, p.y), "z")
             elif p.kind == "heart":
@@ -421,6 +471,6 @@ class NimoBotWidget(QWidget):
                 painter.drawText(QPointF(p.x, p.y), "♥")
             else:
                 painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(QColor(accent.red(), accent.green(), accent.blue(), alpha))
-                r = max(1.2, s * 0.045 * ratio)
+                painter.setBrush(QColor(255, 255, 255, alpha))
+                r = max(1.2, s * 0.042 * ratio)
                 painter.drawEllipse(QPointF(p.x, p.y), r, r)
