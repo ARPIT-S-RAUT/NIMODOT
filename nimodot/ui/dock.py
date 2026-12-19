@@ -21,6 +21,7 @@ from ..core.themes import get_theme
 from ..services import win32
 from ..services.monitor import SystemMonitorService
 from ..services.taskbar import TaskbarService
+from .control_center import ControlCenterWindow
 from .controls import VectorIconButton
 from .glass import LiquidGlassPanel, build_pill_stylesheet
 
@@ -42,6 +43,7 @@ def _icon_for_app(name: str, path: str) -> str:
 
 class DockWindow(QWidget):
     open_settings_requested = Signal()
+    settings_changed = Signal(object)
 
     def __init__(self, db: Database, taskbar: TaskbarService, monitor: SystemMonitorService) -> None:
         super().__init__(None)
@@ -104,9 +106,19 @@ class DockWindow(QWidget):
         sr.setContentsMargins(2, 0, 2, 0)
         sr.setSpacing(8)
 
-        self.btn_mute = VectorIconButton("volume", size=28, icon_size=14, color="#D5DAE3")
-        self.btn_mute.setToolTip("Mute / Unmute")
-        self.btn_mute.clicked.connect(self.monitor.toggle_mute)
+        self.control_center = ControlCenterWindow(db, monitor)
+        self.control_center.open_settings_requested.connect(self.open_settings_requested.emit)
+        self.control_center.settings_changed.connect(self.settings_changed.emit)
+        self.control_center.toggle_taskbar_requested.connect(self._toggle_replace_taskbar)
+
+        self.btn_wifi = VectorIconButton("wifi", size=26, icon_size=13, color="#D5DAE3")
+        self.btn_wifi.setToolTip("Control Center (Wi-Fi, Bluetooth, Brightness)")
+        self.btn_wifi.clicked.connect(self._toggle_control_center)
+        sr.addWidget(self.btn_wifi)
+
+        self.btn_mute = VectorIconButton("volume", size=26, icon_size=13, color="#D5DAE3")
+        self.btn_mute.setToolTip("Control Center / Volume")
+        self.btn_mute.clicked.connect(self._toggle_control_center)
         sr.addWidget(self.btn_mute)
 
         self.lbl_bat = QLabel("100%")
@@ -161,6 +173,7 @@ class DockWindow(QWidget):
         self.stat_widget.setVisible(s.dock_show_status_capsule)
         self.stat_div.setVisible(s.dock_show_status_capsule)
         self.taskbar.set_native_hidden(s.dock_enabled and s.hide_native_taskbar)
+        self.control_center.apply_settings(s)
         self.rebuild_pinned()
         self._reposition()
 
@@ -259,6 +272,15 @@ class DockWindow(QWidget):
         self.btn_mute.set_icon("mute" if snap.is_muted else "volume")
         self.lbl_bat.setVisible(snap.has_battery)
         self.lbl_bat.setText(f"{snap.battery_percent}%")
+        self.control_center.update_telemetry(snap)
+
+    def _toggle_control_center(self) -> None:
+        if self.control_center.isVisible():
+            self.control_center.hide()
+            return
+        anchor_x = self.x() + self.width() - 18
+        anchor_y = self.y()
+        self.control_center.popup_above(anchor_x, anchor_y)
 
     def _reposition(self) -> None:
         self.adjustSize()

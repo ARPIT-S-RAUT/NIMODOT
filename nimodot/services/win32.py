@@ -253,6 +253,103 @@ def launch_target(target: str, args: str = "") -> None:
             pass
 
 
+def open_quick_settings() -> None:
+    """Opens native Windows 11 Quick Settings panel (Win+A)."""
+    tap_key_combo(VK_LWIN, 0x41)
+
+
+def open_task_manager() -> None:
+    launch_target("taskmgr.exe")
+
+
+def lock_workstation() -> None:
+    try:
+        user32.LockWorkStation()
+    except Exception:
+        pass
+
+
+def get_wifi_status() -> tuple[bool, str]:
+    """Returns (connected, ssid_or_label) using netsh without flashing a console."""
+    try:
+        out = subprocess.check_output(
+            ["netsh", "wlan", "show", "interfaces"],
+            timeout=1.8,
+            creationflags=0x08000000,
+            text=True,
+            errors="ignore",
+        )
+        state = ""
+        ssid = ""
+        for line in out.splitlines():
+            s = line.strip()
+            if s.lower().startswith("state"):
+                state = s.split(":", 1)[1].strip().lower()
+            elif s.lower().startswith("ssid") and not s.lower().startswith("bssid"):
+                ssid = s.split(":", 1)[1].strip()
+        if "connected" in state and "disconnected" not in state:
+            return True, ssid or "Connected"
+        return False, "Disconnected"
+    except Exception:
+        return False, "Wi-Fi"
+
+
+def get_bluetooth_enabled() -> bool:
+    """Best-effort check for active Bluetooth adapter."""
+    try:
+        out = subprocess.check_output(
+            ["powershell", "-NoProfile", "-Command",
+             "if (Get-PnpDevice -Class Bluetooth -Status OK -ErrorAction SilentlyContinue) {'ON'} else {'OFF'}"],
+            timeout=2.5,
+            creationflags=0x08000000,
+            text=True,
+            errors="ignore",
+        ).strip()
+        return out == "ON"
+    except Exception:
+        return False
+
+
+def get_brightness() -> int | None:
+    """Reads current laptop screen brightness (0-100) via WMI."""
+    try:
+        out = subprocess.check_output(
+            ["powershell", "-NoProfile", "-Command",
+             "(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop).CurrentBrightness"],
+            timeout=2.0,
+            creationflags=0x08000000,
+            text=True,
+            errors="ignore",
+        ).strip()
+        if out.isdigit():
+            return max(0, min(100, int(out)))
+    except Exception:
+        return None
+    return None
+
+
+def set_brightness(percent: int) -> None:
+    """Sets laptop screen brightness (0-100) via WMI in a non-blocking daemon thread."""
+    import threading
+
+    val = max(5, min(100, int(percent)))
+
+    def worker() -> None:
+        try:
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 f"(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop) | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1;Brightness={val}}} | Out-Null"],
+                timeout=3.0,
+                creationflags=0x08000000,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            pass
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
 def is_startup_enabled() -> bool:
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY_PATH, 0, winreg.KEY_READ) as key:

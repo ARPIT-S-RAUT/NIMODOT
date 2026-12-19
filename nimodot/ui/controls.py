@@ -241,6 +241,62 @@ def draw_vector_icon(p: QPainter, name: str, rect: QRectF, color: QColor, stroke
         p.drawLine(QPointF(cx, cy - r * 0.82), QPointF(cx, cy + r * 0.82))
         p.drawLine(QPointF(cx - r * 0.82, cy), QPointF(cx + r * 0.82, cy))
 
+    elif name == "wifi":
+        p.drawArc(QRectF(cx - r * 0.90, cy - r * 0.50, r * 1.80, r * 1.60), 40 * 16, 100 * 16)
+        p.drawArc(QRectF(cx - r * 0.58, cy - r * 0.18, r * 1.16, r * 1.12), 40 * 16, 100 * 16)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawEllipse(QPointF(cx, cy + r * 0.52), r * 0.16, r * 0.16)
+
+    elif name == "bluetooth":
+        path = QPainterPath()
+        path.moveTo(cx - r * 0.36, cy - r * 0.32)
+        path.lineTo(cx + r * 0.44, cy + r * 0.36)
+        path.lineTo(cx, cy + r * 0.80)
+        path.lineTo(cx, cy - r * 0.80)
+        path.lineTo(cx + r * 0.44, cy - r * 0.36)
+        path.lineTo(cx - r * 0.36, cy + r * 0.32)
+        p.drawPath(path)
+
+    elif name == "airplane":
+        p.drawLine(QPointF(cx - r * 0.80, cy + r * 0.12), QPointF(cx + r * 0.80, cy - r * 0.32))
+        p.drawLine(QPointF(cx - r * 0.10, cy - r * 0.08), QPointF(cx - r * 0.48, cy - r * 0.66))
+        p.drawLine(QPointF(cx - r * 0.02, cy + r * 0.08), QPointF(cx + r * 0.28, cy + r * 0.68))
+
+    elif name == "moon":
+        p.drawArc(QRectF(cx - r * 0.72, cy - r * 0.72, r * 1.44, r * 1.44), 55 * 16, 230 * 16)
+        p.drawArc(QRectF(cx - r * 0.32, cy - r * 0.78, r * 1.24, r * 1.24), 100 * 16, 155 * 16)
+
+    elif name == "sun":
+        p.drawEllipse(QPointF(cx, cy), r * 0.38, r * 0.38)
+        for i in range(8):
+            ang = i * math.pi / 4
+            p.drawLine(
+                QPointF(cx + math.cos(ang) * r * 0.60, cy + math.sin(ang) * r * 0.60),
+                QPointF(cx + math.cos(ang) * r * 0.86, cy + math.sin(ang) * r * 0.86),
+            )
+
+    elif name == "lock":
+        p.drawRoundedRect(QRectF(cx - r * 0.60, cy - r * 0.06, r * 1.20, r * 0.86), r * 0.20, r * 0.20)
+        p.drawArc(QRectF(cx - r * 0.38, cy - r * 0.72, r * 0.76, r * 0.82), 0, 180 * 16)
+
+    elif name == "battery":
+        p.drawRoundedRect(QRectF(cx - r * 0.82, cy - r * 0.44, r * 1.48, r * 0.88), r * 0.18, r * 0.18)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawRoundedRect(QRectF(cx + r * 0.70, cy - r * 0.20, r * 0.20, r * 0.40), r * 0.08, r * 0.08)
+        p.drawRoundedRect(QRectF(cx - r * 0.64, cy - r * 0.26, r * 0.90, r * 0.52), r * 0.08, r * 0.08)
+
+    elif name == "taskmgr":
+        path = QPainterPath()
+        path.moveTo(cx - r * 0.82, cy + r * 0.18)
+        path.lineTo(cx - r * 0.36, cy + r * 0.18)
+        path.lineTo(cx - r * 0.14, cy - r * 0.52)
+        path.lineTo(cx + r * 0.16, cy + r * 0.58)
+        path.lineTo(cx + r * 0.38, cy + r * 0.18)
+        path.lineTo(cx + r * 0.82, cy + r * 0.18)
+        p.drawPath(path)
+
     p.restore()
 
 

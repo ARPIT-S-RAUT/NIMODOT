@@ -147,6 +147,7 @@ def main() -> int:
 
     island.open_settings_requested.connect(show_hub)
     dock.open_settings_requested.connect(show_hub)
+    dock.settings_changed.connect(lambda s: bus.settings_changed.emit(s))
     hub.settings_updated.connect(lambda s: bus.settings_changed.emit(s))
     hub.widgets_updated.connect(build_widgets)
     hub.pinned_apps_updated.connect(dock.rebuild_pinned)
