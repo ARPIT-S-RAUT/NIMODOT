@@ -1,0 +1,4 @@
+LIBRARY NimodotTaskbarTAP
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow   PRIVATE

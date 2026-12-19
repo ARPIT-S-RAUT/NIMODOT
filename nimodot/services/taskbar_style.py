@@ -1,15 +1,32 @@
-"""TranslucentTB-style native Windows 10/11 taskbar customizer via SetWindowCompositionAttribute."""
+"""TranslucentTB-style native Windows 10/11 taskbar customizer.
+
+How it works:
+- Windows 11 (build 22000+): The taskbar is rendered by XAML Islands (Taskbar.TaskbarFrame ->
+  BackgroundFill / BackgroundStroke) on top of Shell_TrayWnd. We inject our tiny native COM DLL
+  (NimodotTaskbarTAP.dll) into explorer.exe using Windows' built-in InitializeXamlDiagnosticsEx
+  API, stream style/color changes over Local\\NIMODOT_TASKBAR_STATE shared memory, AND pair it
+  with SetWindowCompositionAttribute so real Clear / Blur / Acrylic / Opaque shine right through.
+- Windows 10: Falls back cleanly to SetWindowCompositionAttribute (WCA_ACCENT_POLICY).
+"""
 from __future__ import annotations
 
 import ctypes
+import os
+import shutil
+import struct
+import sys
+import threading
+import uuid
 from ctypes import wintypes
+from pathlib import Path
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from ..core.themes import get_theme
 from . import win32
 
 user32 = ctypes.windll.user32
+kernel32 = ctypes.windll.kernel32
 
 WCA_ACCENT_POLICY = 19
 ACCENT_DISABLED = 0
@@ -19,6 +36,45 @@ ACCENT_ENABLE_BLURBEHIND = 3
 ACCENT_ENABLE_ACRYLICBLURBEHIND = 4
 
 SW_MAXIMIZE = 3
+
+PAGE_READWRITE = 0x04
+FILE_MAP_ALL_ACCESS = 0xF001F
+INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+SHMEM_NAME = "Local\\NIMODOT_TASKBAR_STATE"
+STATE_MAGIC = 0x4E494D4F  # 'NIMO'
+STATE_VERSION = 1
+# uint32 magic, version, seq, mode, uint8 r,g,b,a, uint32 flags, uint32[2] reserved -> 32 bytes
+STATE_FMT = "<IIIIBBBBIII"
+STATE_SIZE = struct.calcsize(STATE_FMT)
+
+MODE_MAP = {
+    "normal": 0,
+    "clear": 1,
+    "blur": 2,
+    "acrylic": 3,
+    "opaque": 4,
+}
+
+# {8E7F6B41-3C2A-4D9E-B18F-7A5C2E9D4011}
+TAP_CLSID_STR = "{8E7F6B41-3C2A-4D9E-B18F-7A5C2E9D4011}"
+
+
+class GUID(ctypes.Structure):
+    _fields_ = [
+        ("Data1", wintypes.DWORD),
+        ("Data2", wintypes.WORD),
+        ("Data3", wintypes.WORD),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+
+def _make_guid(guid_str: str) -> GUID:
+    u = uuid.UUID(guid_str)
+    g = GUID()
+    b = u.bytes_le
+    ctypes.memmove(ctypes.byref(g), b, 16)
+    return g
 
 
 class ACCENT_POLICY(ctypes.Structure):
@@ -49,6 +105,31 @@ class WINDOWPLACEMENT(ctypes.Structure):
     ]
 
 
+kernel32.CreateFileMappingW.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.LPCWSTR,
+]
+kernel32.CreateFileMappingW.restype = ctypes.c_void_p
+kernel32.MapViewOfFile.argtypes = [
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    ctypes.c_size_t,
+]
+kernel32.MapViewOfFile.restype = ctypes.c_void_p
+kernel32.UnmapViewOfFile.argtypes = [ctypes.c_void_p]
+kernel32.UnmapViewOfFile.restype = wintypes.BOOL
+kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+kernel32.CloseHandle.restype = wintypes.BOOL
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+
 def _abgr(r: int, g: int, b: int, a: int) -> int:
     return ((a & 0xFF) << 24) | ((b & 0xFF) << 16) | ((g & 0xFF) << 8) | (r & 0xFF)
 
@@ -70,6 +151,15 @@ def _find_taskbars() -> list[int]:
 
     user32.EnumWindows(WNDENUMPROC(enum_cb), 0)
     return hwnds
+
+
+def _get_explorer_pid() -> int:
+    tray = user32.FindWindowW("Shell_TrayWnd", None)
+    if not tray:
+        return 0
+    pid = wintypes.DWORD(0)
+    user32.GetWindowThreadProcessId(tray, ctypes.byref(pid))
+    return int(pid.value)
 
 
 def _is_any_window_maximized() -> bool:
@@ -104,8 +194,76 @@ def _apply_accent(hwnd: int, state: int, color_abgr: int) -> None:
         pass
 
 
+def _find_bundled_tap_dll() -> Path | None:
+    candidates: list[Path] = []
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        candidates.append(Path(sys._MEIPASS) / "NimodotTaskbarTAP.dll")
+    here = Path(__file__).resolve()
+    candidates.append(here.parent.parent.parent / "native" / "NimodotTaskbarTAP" / "NimodotTaskbarTAP.dll")
+    candidates.append(Path(os.getcwd()) / "NimodotTaskbarTAP.dll")
+    for c in candidates:
+        if c.exists() and c.is_file():
+            return c
+    return None
+
+
+def _stage_tap_dll() -> Path | None:
+    """Copy TAP DLL into %AppData%/NIMODOT so explorer.exe never locks PyInstaller's _MEI temp dir."""
+    src = _find_bundled_tap_dll()
+    if src is None:
+        return None
+    appdata = Path(os.environ.get("APPDATA", str(Path.home()))) / "NIMODOT"
+    appdata.mkdir(parents=True, exist_ok=True)
+    dst = appdata / "NimodotTaskbarTAP.dll"
+    try:
+        if not dst.exists() or dst.stat().st_size != src.stat().st_size:
+            shutil.copy2(src, dst)
+        return dst
+    except PermissionError:
+        # Already loaded in explorer.exe — reuse existing staged copy
+        return dst if dst.exists() else src
+    except Exception:
+        return src
+
+
+def _inject_xaml_tap(explorer_pid: int, dll_path: Path) -> tuple[bool, str]:
+    """Call Windows.UI.Xaml.dll!InitializeXamlDiagnosticsEx to load NimodotTaskbarTAP.dll."""
+    try:
+        xaml = ctypes.WinDLL(r"C:\Windows\System32\Windows.UI.Xaml.dll")
+    except Exception as exc:
+        return False, f"Windows.UI.Xaml.dll unavailable ({exc})"
+
+    try:
+        init_fn = xaml.InitializeXamlDiagnosticsEx
+    except AttributeError:
+        return False, "InitializeXamlDiagnosticsEx not exported"
+
+    init_fn.argtypes = [
+        wintypes.LPCWSTR,  # endPointName
+        wintypes.DWORD,    # pid
+        wintypes.LPCWSTR,  # wszDllXamlDiagnostics
+        wintypes.LPCWSTR,  # wszTAPDllName
+        GUID,              # tapClsid
+        wintypes.LPCWSTR,  # wszInitializationData
+    ]
+    init_fn.restype = ctypes.c_long  # HRESULT
+
+    clsid = _make_guid(TAP_CLSID_STR)
+    dll_str = str(dll_path.resolve())
+    last_hr = 0
+    for idx in range(1, 9):
+        ep = f"VisualDiagConnection{idx}"
+        hr = int(init_fn(ep, explorer_pid, None, dll_str, clsid, ""))
+        last_hr = hr
+        if hr >= 0:
+            return True, f"XAML TAP active ({ep})"
+    return False, f"TAP init returned 0x{last_hr & 0xFFFFFFFF:08X}"
+
+
 class TaskbarStyleService(QObject):
-    """Applies Clear / Acrylic / Blur / Opaque / Normal styles to the native Windows taskbar."""
+    """Applies Clear / Acrylic / Blur / Opaque / Normal styles to the native Windows 10/11 taskbar."""
+
+    tap_status_changed = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()
@@ -114,6 +272,20 @@ class TaskbarStyleService(QObject):
         self._dynamic_max = True
         self._tint_theme = True
         self._theme_id = "obsidian"
+        self._seq = 0
+        self._injected_pid = 0
+        self._injecting = False
+        self._tap_status = "Initializing…"
+        self._is_win11 = sys.getwindowsversion().build >= 22000
+
+        self._hmap = kernel32.CreateFileMappingW(
+            INVALID_HANDLE_VALUE, None, PAGE_READWRITE, 0, STATE_SIZE, SHMEM_NAME
+        )
+        self._view = (
+            kernel32.MapViewOfFile(self._hmap, FILE_MAP_ALL_ACCESS, 0, 0, STATE_SIZE)
+            if self._hmap
+            else None
+        )
 
         # Ensure native taskbar is always visible (we enhance it, never replace it)
         win32.restore_native_taskbar()
@@ -122,6 +294,62 @@ class TaskbarStyleService(QObject):
         self._timer.setInterval(450)
         self._timer.timeout.connect(self.apply_now)
         self._timer.start()
+
+    @property
+    def tap_status(self) -> str:
+        return self._tap_status
+
+    def _set_tap_status(self, msg: str) -> None:
+        if msg != self._tap_status:
+            self._tap_status = msg
+            self.tap_status_changed.emit(msg)
+
+    def _write_shared_state(self, mode: int, r: int, g: int, b: int, a: int, flags: int) -> None:
+        if not self._view:
+            return
+        self._seq = (self._seq + 1) & 0xFFFFFFFF
+        payload = struct.pack(
+            STATE_FMT,
+            STATE_MAGIC,
+            STATE_VERSION,
+            self._seq,
+            mode,
+            r & 0xFF,
+            g & 0xFF,
+            b & 0xFF,
+            a & 0xFF,
+            flags,
+            0,
+            0,
+        )
+        ctypes.memmove(self._view, payload, len(payload))
+
+    def _ensure_tap_injected(self) -> None:
+        if not self._is_win11:
+            self._set_tap_status("Active (Windows 10 Accent)")
+            return
+        pid = _get_explorer_pid()
+        if not pid or pid == self._injected_pid or self._injecting:
+            return
+        dll = _stage_tap_dll()
+        if dll is None:
+            self._set_tap_status("Accent-only (NimodotTaskbarTAP.dll not bundled)")
+            return
+
+        self._injecting = True
+
+        def _worker() -> None:
+            try:
+                ok, msg = _inject_xaml_tap(pid, dll)
+                if ok:
+                    self._injected_pid = pid
+                self._set_tap_status(msg)
+            except Exception as exc:
+                self._set_tap_status(f"TAP error: {exc}")
+            finally:
+                self._injecting = False
+
+        threading.Thread(target=_worker, daemon=True, name="nimodot-tap-init").start()
 
     def configure(
         self,
@@ -139,6 +367,8 @@ class TaskbarStyleService(QObject):
         self.apply_now()
 
     def apply_now(self) -> None:
+        self._ensure_tap_injected()
+
         hwnds = _find_taskbars()
         if not hwnds:
             return
@@ -151,29 +381,40 @@ class TaskbarStyleService(QObject):
         if self._tint_theme:
             r, g, b = t.base_rgb
         else:
-            r, g, b = (8, 9, 12)
+            r, g, b = (12, 13, 18)
 
+        mode = MODE_MAP.get(style, 0)
         if style == "clear":
             state = ACCENT_ENABLE_TRANSPARENTGRADIENT
-            col = _abgr(0, 0, 0, 1)  # Practically invisible transparent glass
+            alpha = 1
+            col = _abgr(0, 0, 0, 1)
         elif style == "blur":
             state = ACCENT_ENABLE_BLURBEHIND
-            col = _abgr(r, g, b, max(10, int(self._opacity * 170)))
+            alpha = max(12, int(self._opacity * 175))
+            col = _abgr(r, g, b, alpha)
         elif style == "acrylic":
             state = ACCENT_ENABLE_ACRYLICBLURBEHIND
-            # Windows acrylic requires alpha >= 1 to engage properly
-            col = _abgr(r, g, b, max(18, int(self._opacity * 200)))
+            alpha = max(18, int(self._opacity * 195))
+            col = _abgr(r, g, b, alpha)
         elif style == "opaque":
             state = ACCENT_ENABLE_GRADIENT
+            alpha = 255
             col = _abgr(r, g, b, 255)
         else:
             state = ACCENT_DISABLED
+            alpha = 0
             col = 0
 
+        # Broadcast to Explorer XAML TAP (Win11)
+        flags = 1 if style != "normal" else 2  # active vs restore
+        self._write_shared_state(mode, r, g, b, alpha, flags)
+
+        # Also apply Win32 backdrop policy so Blur / Acrylic / Clear show cleanly behind XAML
         for hwnd in hwnds:
             _apply_accent(hwnd, state, col)
 
     def restore_default(self) -> None:
+        self._write_shared_state(0, 0, 0, 0, 0, 2)
         win32.restore_native_taskbar()
         for hwnd in _find_taskbars():
             _apply_accent(hwnd, ACCENT_DISABLED, 0)
@@ -181,3 +422,9 @@ class TaskbarStyleService(QObject):
     def stop(self) -> None:
         self._timer.stop()
         self.restore_default()
+        if self._view:
+            kernel32.UnmapViewOfFile(self._view)
+            self._view = None
+        if self._hmap:
+            kernel32.CloseHandle(self._hmap)
+            self._hmap = None

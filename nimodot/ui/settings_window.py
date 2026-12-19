@@ -495,7 +495,7 @@ class SettingsWindow(QWidget):
         self.sw_wp_pause = ToggleSwitch(True)
         for sw in (self.sw_wp_en, self.sw_wp_mute, self.sw_wp_pause):
             sw.toggled.connect(self._save_toggles)
-        lay.addWidget(SettingRow("Enable live wallpaper", "Plays looping .mp4 behind desktop icons (WorkerW)", self.sw_wp_en))
+        lay.addWidget(SettingRow("Enable live wallpaper", "Plays looping video behind desktop icons (QVideoSink + layered Progman)", self.sw_wp_en))
         lay.addWidget(SettingRow("Mute video audio", "Keep wallpaper silent for minimal distraction", self.sw_wp_mute))
         lay.addWidget(SettingRow("Auto-pause in fullscreen", "Frees 100% GPU & CPU while gaming", self.sw_wp_pause))
         lay.addWidget(self._divider())
@@ -506,15 +506,15 @@ class SettingsWindow(QWidget):
         cl = QVBoxLayout(card)
         cl.setContentsMargins(16, 14, 16, 14)
         cl.setSpacing(8)
-        self.lbl_wp_path = QLabel("No .mp4 selected (max 50 MB)")
+        self.lbl_wp_path = QLabel("No video selected (.mp4 / .webm / .mkv / .mov, max 50 MB)")
         self.lbl_wp_path.setWordWrap(True)
         self.lbl_wp_path.setProperty("role", "muted")
-        self.lbl_wp_status = QLabel("RAM-friendly limit: .mp4 files up to 50 MB only.")
+        self.lbl_wp_status = QLabel("RAM-friendly limit: videos up to 50 MB (.mp4, .webm, .mkv, .mov).")
         self.lbl_wp_status.setFont(QFont("Segoe UI Variable Text", 8))
         self.lbl_wp_status.setStyleSheet("color: #858D9E;")
         br_row = QHBoxLayout()
         br_row.setSpacing(8)
-        btn_pick = QPushButton("Upload Video (.mp4)")
+        btn_pick = QPushButton("Upload Video")
         btn_pick.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_pick.setFixedHeight(36)
         btn_pick.clicked.connect(self._pick_wallpaper)
@@ -648,6 +648,10 @@ class SettingsWindow(QWidget):
         lay.addWidget(SettingRow("Match NIMODOT theme", "Tint blur/acrylic/opaque taskbar using your active theme color", self.sw_tb_theme))
 
         lay.addWidget(self._divider())
+        self.lbl_tb_status = QLabel(f"Engine: {self.taskbar_style.tap_status}")
+        self.lbl_tb_status.setFont(QFont("Segoe UI Variable Text", 8))
+        self.lbl_tb_status.setStyleSheet("color: #858D9E;")
+        lay.addWidget(self.lbl_tb_status)
         btn_restore = QPushButton("Restore Default Windows Taskbar")
         btn_restore.clicked.connect(self._restore_taskbar)
         lay.addWidget(btn_restore, 0, Qt.AlignmentFlag.AlignLeft)
@@ -897,18 +901,29 @@ class SettingsWindow(QWidget):
         self._settings.discord_deafen_hotkey = self.ed_disc_deaf.text().strip() or "ctrl+shift+d"
         self._commit()
 
+    def set_wallpaper_status(self, ok: bool, msg: str) -> None:
+        if hasattr(self, "lbl_wp_status"):
+            self.lbl_wp_status.setText(msg)
+            self.lbl_wp_status.setStyleSheet(f"color: {'#34D399' if ok else '#FB7185'};")
+
+    def set_taskbar_status(self, msg: str) -> None:
+        if hasattr(self, "lbl_tb_status"):
+            col = "#34D399" if "active" in msg.lower() else "#858D9E"
+            self.lbl_tb_status.setText(f"Engine: {msg}")
+            self.lbl_tb_status.setStyleSheet(f"color: {col};")
+
     def _apply_wallpaper(self) -> None:
         path = self._settings.live_wallpaper_path
         ok, msg = validate_mp4_wallpaper(path)
-        self.lbl_wp_status.setText(msg if ok else f"Upload a valid .mp4 first ({msg})")
-        self.lbl_wp_status.setStyleSheet(f"color: {'#34D399' if ok else '#FB7185'};")
-        if ok:
-            self._settings.live_wallpaper_enabled = True
-            self._loading = True
-            self.sw_wp_en.setChecked(True)
-            self._loading = False
-            self._commit()
-            self.lbl_wp_status.setText(f"Applied! {msg}")
+        if not ok:
+            self.set_wallpaper_status(False, f"Upload a valid video first ({msg})")
+            return
+        self.set_wallpaper_status(True, f"Applying… ({msg})")
+        self._settings.live_wallpaper_enabled = True
+        self._loading = True
+        self.sw_wp_en.setChecked(True)
+        self._loading = False
+        self._commit()
 
     def show_update_available(self, info: UpdateInfo) -> None:
         self._pending_update = info
@@ -930,16 +945,20 @@ class SettingsWindow(QWidget):
             self.check_updates_requested.emit()
 
     def _pick_wallpaper(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Upload MP4 Live Wallpaper (max 50 MB)", "", "MP4 Videos (*.mp4)")
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Upload Live Wallpaper Video (max 50 MB)",
+            "",
+            "Videos (*.mp4 *.webm *.mkv *.mov);;All Files (*.*)",
+        )
         if not path:
             return
         ok, msg = validate_mp4_wallpaper(path)
-        self.lbl_wp_status.setText(msg)
-        self.lbl_wp_status.setStyleSheet(f"color: {'#34D399' if ok else '#FB7185'};")
+        self.set_wallpaper_status(ok, msg)
         if ok:
             self._settings.live_wallpaper_path = path
             self.lbl_wp_path.setText(path)
-            self.lbl_wp_status.setText(f"Uploaded: {msg} — click 'Apply Wallpaper' to activate!")
+            self.set_wallpaper_status(True, f"Uploaded: {msg} — click 'Apply Wallpaper' to activate!")
             self.db.save_settings(self._settings)
 
     def _clear_wallpaper(self) -> None:
@@ -948,7 +967,7 @@ class SettingsWindow(QWidget):
         self._loading = True
         self.sw_wp_en.setChecked(False)
         self._loading = False
-        self.lbl_wp_path.setText("No .mp4 selected (max 50 MB)")
+        self.lbl_wp_path.setText("No video selected (.mp4 / .webm / .mkv / .mov, max 50 MB)")
         self.lbl_wp_status.setText("Live wallpaper cleared.")
         self.lbl_wp_status.setStyleSheet("color: #858D9E;")
         self._commit()

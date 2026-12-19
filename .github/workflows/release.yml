@@ -43,6 +43,22 @@ jobs:
           }
           "tag=$tag" >> $env:GITHUB_OUTPUT
 
+      - name: Setup MSVC x64 Developer Command Prompt
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build NimodotTaskbarTAP.dll (Windows 11 XAML Taskbar Hook)
+        shell: pwsh
+        run: |
+          Push-Location native/NimodotTaskbarTAP
+          cl /nologo /std:c++17 /O2 /EHsc /MD /LD /DUNICODE /D_UNICODE tap.cpp `
+            /link /DEF:tap.def /OUT:NimodotTaskbarTAP.dll `
+            ole32.lib oleaut32.lib runtimeobject.lib user32.lib kernel32.lib uuid.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item NimodotTaskbarTAP.dll | Select-Object Name, Length
+          Pop-Location
+
       - name: Build single-file Windows EXE
         id: build
         shell: pwsh
@@ -52,6 +68,7 @@ jobs:
           pyinstaller --noconfirm --onefile --windowed `
             --name $exeName `
             --icon "assets/nimodot.ico" `
+            --add-binary "native/NimodotTaskbarTAP/NimodotTaskbarTAP.dll;." `
             --hidden-import uvicorn.logging `
             --hidden-import uvicorn.loops `
             --hidden-import uvicorn.loops.auto `
@@ -97,11 +114,9 @@ jobs:
             3. Hover or click the top **Dynamic Island** pill to expand it, drag desktop widgets anywhere, or double-click the **Nimo** tray icon for **Settings**
 
             ### Highlights
-            - **PySide6 + Liquid Glass UI** with cursor-tracking sheen, specular rims, spring animations, and **10 themes** (5 Classic + 5 Gaming including **Cyber Neon**, **Stealth RGB**, **Valorant Pulse**, **Matrix Acid**, **Sunset Gold**)
-            - **Expressive Peeking Nimo Mascot** matching the new white visor character with ear cups, peeking paws, reaction ticks, music dance, Game Mode eyes, sleep Zzz drift & click heart/sparkle particles
-            - **Gaming FPS HUD** (auto-hooks RTSS if present, otherwise live DWM refresh pacing + NVIDIA GPU telemetry)
-            - **Local FastAPI REST & WebSocket API** at `http://127.0.0.1:8765/docs`
-            - **SQLite Persistence** (`%AppData%\NIMODOT\nimodot.db`)
+            - **Windows 11 XAML Taskbar Hook (`NimodotTaskbarTAP.dll`)** — real TranslucentTB-style `Taskbar.TaskbarFrame` (`BackgroundFill` / `BackgroundStroke`) styling via `InitializeXamlDiagnosticsEx` + shared-memory IPC, paired with Win32 accent backdrop (`Clear`, `Acrylic`, `Blur`, `Opaque`, `Normal`) and live engine status in Settings
+            - **Rebuilt Live Wallpaper Engine (`QVideoSink` + `QPainter`)** — replaces `QVideoWidget` with a `WS_EX_LAYERED` (`alpha=255`) `Progman` child canvas placed directly between `SHELLDLL_DefView` and `WorkerW` for Windows 11 24H2/25H2 (`build 26100+`) and Windows 10, supports `.mp4` / `.webm` / `.mkv` / `.mov` up to 50 MB, and displays real playback/error status
+            - **Liquid Glass Dynamic Island / Concave Notch**, peeking **Nimo** bot, real GSMTC media sync with cover-color glow & 5 visualizer themes, **Capture** shortcuts, **Gaming FPS HUD**, **7 OLED widgets**, and **FastAPI + SQLite** backend
 
             ### Integrity
             - **SHA-256:** `${{ steps.build.outputs.sha256 }}`

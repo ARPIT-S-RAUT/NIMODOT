@@ -180,6 +180,9 @@ def main() -> int:
     updater.update_available.connect(on_update_available)
     updater.up_to_date.connect(hub.show_up_to_date)
     hub.check_updates_requested.connect(updater.check_async)
+    wallpaper.status_changed.connect(hub.set_wallpaper_status)
+    taskbar_style.tap_status_changed.connect(hub.set_taskbar_status)
+    hub.set_taskbar_status(taskbar_style.tap_status)
 
     island.open_settings_requested.connect(show_hub)
     island.settings_changed.connect(lambda s: bus.settings_changed.emit(s))
@@ -206,7 +209,7 @@ def main() -> int:
         settings.first_run_completed = True
         db.save_settings(settings)
         tray.showMessage(
-            "NIMODOT v0.6 is live ✨",
+            "NIMODOT v0.6.1 is live ✨",
             "Hover the top notch for Nimo's hub, or double-click the tray icon for Settings.",
             tray.MessageIcon.NoIcon,
             3200,
