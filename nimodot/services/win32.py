@@ -143,7 +143,45 @@ def get_display_refresh_hz() -> int:
 
 
 def get_screen_size() -> tuple[int, int]:
+    """Returns Qt logical screen size (DIPs) so positioning is dead-center at any DPI scale."""
+    try:
+        from PySide6.QtGui import QGuiApplication
+
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            g = screen.geometry()
+            return int(g.width()), int(g.height())
+    except Exception:
+        pass
     return int(user32.GetSystemMetrics(0)), int(user32.GetSystemMetrics(1))
+
+
+def get_screen_geometry() -> tuple[int, int, int, int]:
+    """Returns (left, top, width, height) in Qt logical DIPs."""
+    try:
+        from PySide6.QtGui import QGuiApplication
+
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            g = screen.geometry()
+            return int(g.x()), int(g.y()), int(g.width()), int(g.height())
+    except Exception:
+        pass
+    return 0, 0, int(user32.GetSystemMetrics(0)), int(user32.GetSystemMetrics(1))
+
+
+def get_available_geometry() -> tuple[int, int, int, int]:
+    """Returns work-area (left, top, width, height) excluding Windows taskbar in Qt logical DIPs."""
+    try:
+        from PySide6.QtGui import QGuiApplication
+
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            g = screen.availableGeometry()
+            return int(g.x()), int(g.y()), int(g.width()), int(g.height())
+    except Exception:
+        pass
+    return get_screen_geometry()
 
 
 def get_active_window_title() -> str:

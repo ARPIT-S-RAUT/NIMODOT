@@ -74,7 +74,7 @@ def main() -> int:
     # Desktop Windows
     island = IslandWindow(db=db, monitor=monitor, media=media)
     dock = DockWindow(db=db, taskbar=taskbar, monitor=monitor)
-    hub = SettingsWindow(db=db, taskbar=taskbar, api_url=api.url)
+    hub = SettingsWindow(db=db, taskbar=taskbar, api_url=api.url, monitor=monitor, media=media)
     tray = NimodotTray(api_docs_url=api.docs_url)
 
     widgets: list[DesktopWidgetWindow] = []

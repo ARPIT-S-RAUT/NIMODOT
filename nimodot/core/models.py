@@ -19,7 +19,7 @@ ThemeId = Literal[
 
 IslandStyle = Literal["floating_pill", "edge_notch"]
 CompanionMood = Literal["auto", "happy", "focused", "gaming", "chill", "sleepy"]
-WidgetType = Literal["clock", "system_pulse", "media_deck", "quick_note", "gaming_fps"]
+WidgetType = Literal["clock", "system_pulse", "media_deck", "quick_note", "gaming_fps", "focus_ring", "week_calendar"]
 
 
 class WidgetConfig(BaseModel):
@@ -45,7 +45,7 @@ class PinnedApp(BaseModel):
 class AppSettings(BaseModel):
     # Appearance / Liquid Glass
     theme: ThemeId = "obsidian"
-    glass_opacity: float = Field(default=0.72, ge=0.25, le=0.95)
+    glass_opacity: float = Field(default=0.92, ge=0.30, le=0.98)
     enable_cursor_sheen: bool = True
     enable_specular_border: bool = True
     enable_animations: bool = True
@@ -53,8 +53,8 @@ class AppSettings(BaseModel):
 
     # Dynamic Island
     island_enabled: bool = True
-    island_style: IslandStyle = "floating_pill"
-    island_top_offset: int = Field(default=10, ge=0, le=60)
+    island_style: IslandStyle = "edge_notch"
+    island_top_offset: int = Field(default=8, ge=0, le=60)
     island_auto_expand_hover: bool = True
     island_show_clock: bool = True
     island_show_visualizer: bool = True

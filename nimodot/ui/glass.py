@@ -1,4 +1,4 @@
-"""Liquid Glass custom QPainter panel with specular rim, caustic band, cursor sheen & RGB border."""
+"""Optical OLED Liquid Glass QPainter surface with concave top-edge notch ears & hairline rims."""
 from __future__ import annotations
 
 import time
@@ -12,17 +12,20 @@ from .animations import rgb_chroma_color
 
 
 class LiquidGlassPanel(QWidget):
-    """A high-craft rounded Liquid Glass surface usable anywhere in NIMODOT."""
+    """Crisp OLED / optical Liquid Glass panel supporting flared concave top-edge notch ears."""
+
+    EAR_W = 16.0  # Concave top-edge fillet width when notch_top=True
 
     def __init__(
         self,
         parent: QWidget | None = None,
-        radius: float = 24.0,
-        opacity: float = 0.72,
+        radius: float = 20.0,
+        opacity: float = 0.90,
         theme_id: str = "obsidian",
         enable_sheen: bool = True,
         enable_specular: bool = True,
         notch_top: bool = False,
+        pure_oled: bool = True,
     ) -> None:
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -34,6 +37,7 @@ class LiquidGlassPanel(QWidget):
         self._enable_sheen = enable_sheen
         self._enable_specular = enable_specular
         self._notch_top = notch_top
+        self._pure_oled = pure_oled
         self._cursor_pos = QPointF(-1000, -1000)
         self._hovered = False
         self._rgb_phase = 0.0
@@ -52,6 +56,7 @@ class LiquidGlassPanel(QWidget):
         enable_sheen: bool | None = None,
         enable_specular: bool | None = None,
         notch_top: bool | None = None,
+        pure_oled: bool | None = None,
     ) -> None:
         if theme_id is not None:
             self._theme = get_theme(theme_id)
@@ -60,7 +65,7 @@ class LiquidGlassPanel(QWidget):
             else:
                 self._rgb_timer.stop()
         if opacity is not None:
-            self._opacity = max(0.25, min(0.96, opacity))
+            self._opacity = max(0.30, min(0.98, opacity))
         if radius is not None:
             self._radius = radius
         if enable_sheen is not None:
@@ -69,31 +74,35 @@ class LiquidGlassPanel(QWidget):
             self._enable_specular = enable_specular
         if notch_top is not None:
             self._notch_top = notch_top
+        if pure_oled is not None:
+            self._pure_oled = pure_oled
         self.update()
-
-    def current_accent(self) -> QColor:
-        if self._theme.is_rgb:
-            return rgb_chroma_color(self._rgb_phase, 0.85, 1.0)
-        return QColor(self._theme.accent_hex)
 
     def _tick_rgb(self) -> None:
-        self._rgb_phase = (time.monotonic() * 0.18) % 1.0
+        self._rgb_phase = (time.monotonic() * 0.16) % 1.0
         self.update()
 
-    def _panel_path(self, rect: QRectF, r: float) -> QPainterPath:
+    def _build_shape(self, rect: QRectF) -> QPainterPath:
         path = QPainterPath()
         if not self._notch_top:
+            r = min(self._radius, rect.height() * 0.5, rect.width() * 0.5)
             path.addRoundedRect(rect, r, r)
             return path
-        # Flat top edge, rounded bottom corners (Edge Notch style)
-        x, y, w, h = rect.x(), rect.y(), rect.width(), rect.height()
-        r = min(r, h * 0.5, w * 0.25)
-        path.moveTo(x, y)
-        path.lineTo(x + w, y)
-        path.lineTo(x + w, y + h - r)
-        path.quadTo(x + w, y + h, x + w - r, y + h)
-        path.lineTo(x + r, y + h)
-        path.quadTo(x, y + h, x, y + h - r)
+
+        # Concave top-edge flared notch (identical silhouette refinement to flagship macOS/Windows notches)
+        ew = min(self.EAR_W, rect.height() * 0.45, rect.width() * 0.08)
+        r = min(self._radius, rect.height() * 0.55, (rect.width() - ew * 2) * 0.25)
+        x0, y0 = rect.left(), rect.top()
+        x1, y1 = rect.right(), rect.bottom()
+
+        path.moveTo(x0, y0)
+        path.cubicTo(x0 + ew * 0.55, y0, x0 + ew, y0 + ew * 0.40, x0 + ew, y0 + ew)
+        path.lineTo(x0 + ew, y1 - r)
+        path.quadTo(x0 + ew, y1, x0 + ew + r, y1)
+        path.lineTo(x1 - ew - r, y1)
+        path.quadTo(x1 - ew, y1, x1 - ew, y1 - r)
+        path.lineTo(x1 - ew, y0 + ew)
+        path.cubicTo(x1 - ew, y0 + ew * 0.40, x1 - ew * 0.55, y0, x1, y0)
         path.closeSubpath()
         return path
 
@@ -118,90 +127,86 @@ class LiquidGlassPanel(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        rect = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
-        if rect.width() <= 2 or rect.height() <= 2:
+        top_pad = 0.0 if self._notch_top else 0.75
+        rect = QRectF(self.rect()).adjusted(0.75, top_pad, -0.75, -0.75)
+        if rect.width() <= 4 or rect.height() <= 4:
             return
 
-        path = self._panel_path(rect, self._radius)
+        path = self._build_shape(rect)
         t = self._theme
-        a_main = int(max(60, min(245, self._opacity * 255)))
-        a_sec = int(max(45, min(230, self._opacity * 225)))
 
-        # 1. Base frosted liquid gradient
-        base_grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        base_grad.setColorAt(0.0, QColor(*t.base_rgb, a_main))
-        base_grad.setColorAt(1.0, QColor(*t.secondary_rgb, a_sec))
+        # True OLED pitch-black tint for classic Obsidian; rich dark base for themed/gaming modes
+        if self._pure_oled and t.id == "obsidian":
+            c_top = QColor(8, 9, 12, int(min(252, max(210, self._opacity * 255))))
+            c_bot = QColor(4, 5, 7, int(min(252, max(215, self._opacity * 255))))
+        else:
+            a_top = int(max(120, min(248, self._opacity * 255)))
+            a_bot = int(max(115, min(244, self._opacity * 245)))
+            c_top = QColor(*t.base_rgb, a_top)
+            c_bot = QColor(*t.secondary_rgb, a_bot)
+
+        base_grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+        base_grad.setColorAt(0.0, c_top)
+        base_grad.setColorAt(1.0, c_bot)
         painter.fillPath(path, base_grad)
 
-        # Clip inner specular layers cleanly inside rounded shape
+        # Inner subtle lighting layers
         painter.save()
         painter.setClipPath(path)
 
-        # 2. Subtle top caustic light dome
-        caustic_h = min(46.0, rect.height() * 0.45)
-        caustic = QLinearGradient(rect.left(), rect.top(), rect.left(), rect.top() + caustic_h)
-        caustic_alpha = 115 if t.is_light else 36
-        caustic.setColorAt(0.0, QColor(255, 255, 255, caustic_alpha))
-        caustic.setColorAt(1.0, QColor(255, 255, 255, 0))
-        painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), caustic_h), caustic)
+        # Delicate warm/accent bottom edge reflection (subtle OLED glass depth)
+        accent = rgb_chroma_color(self._rgb_phase, 0.85, 1.0) if t.is_rgb else QColor(t.accent_hex)
+        if t.category == "Gaming" or t.is_rgb:
+            glow = QRadialGradient(QPointF(rect.center().x(), rect.bottom()), rect.width() * 0.65)
+            glow.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 46))
+            glow.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 0))
+            painter.fillRect(rect, glow)
+        elif not t.is_light:
+            # Ultra-subtle glass sheen at the lower edge like OpenPixel
+            bot_glow = QLinearGradient(rect.left(), rect.bottom() - 28, rect.left(), rect.bottom())
+            bot_glow.setColorAt(0.0, QColor(255, 255, 255, 0))
+            bot_glow.setColorAt(1.0, QColor(255, 255, 255, 14))
+            painter.fillRect(QRectF(rect.left(), rect.bottom() - 28, rect.width(), 28), bot_glow)
 
-        # 3. Soft corner accent ambient tint (especially rich on Gaming themes)
-        accent = self.current_accent()
-        accent.setAlpha(42 if self._hovered else 24)
-        amb = QRadialGradient(QPointF(rect.right() - rect.width() * 0.15, rect.bottom() - rect.height() * 0.2), max(rect.width(), rect.height()) * 0.65)
-        amb.setColorAt(0.0, accent)
-        amb.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 0))
-        painter.fillRect(rect, amb)
-
-        # 4. Cursor-tracking liquid specular sheen
+        # Subtle cursor-tracking specular sheen
         if self._enable_sheen and self._hovered and self._cursor_pos.x() >= 0:
-            sr, sg, sb, sa = t.sheen_rgba
-            if t.is_rgb:
-                rc = rgb_chroma_color(self._rgb_phase + 0.15, 0.8, 1.0, sa)
-            else:
-                rc = QColor(sr, sg, sb, sa)
-            rad = max(90.0, min(rect.width(), rect.height()) * 0.9)
-            sheen = QRadialGradient(self._cursor_pos, rad)
-            sheen.setColorAt(0.0, rc)
-            sheen.setColorAt(1.0, QColor(rc.red(), rc.green(), rc.blue(), 0))
+            sheen_r = max(80.0, min(rect.width(), rect.height()) * 0.85)
+            sheen = QRadialGradient(self._cursor_pos, sheen_r)
+            sc = accent if (t.category == "Gaming" or t.is_rgb) else QColor(255, 255, 255)
+            sheen.setColorAt(0.0, QColor(sc.red(), sc.green(), sc.blue(), 26 if not t.is_light else 65))
+            sheen.setColorAt(1.0, QColor(sc.red(), sc.green(), sc.blue(), 0))
             painter.fillRect(rect, sheen)
 
         painter.restore()
 
-        # 5. Outer specular refractive border (or RGB breathing rim!)
+        # Razor-thin 1px hairline border
         if self._enable_specular:
-            border_grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
             if t.is_rgb:
-                c1 = rgb_chroma_color(self._rgb_phase, 0.9, 1.0, 210)
-                c2 = rgb_chroma_color(self._rgb_phase + 0.35, 0.9, 1.0, 160)
-                border_grad.setColorAt(0.0, c1)
-                border_grad.setColorAt(1.0, c2)
+                rim = QLinearGradient(rect.topLeft(), rect.bottomRight())
+                rim.setColorAt(0.0, rgb_chroma_color(self._rgb_phase, 0.9, 1.0, 170))
+                rim.setColorAt(1.0, rgb_chroma_color(self._rgb_phase + 0.35, 0.9, 1.0, 120))
+                painter.setPen(QPen(rim, 1.05))
+            elif t.category == "Gaming":
+                rim = QLinearGradient(rect.topLeft(), rect.bottomRight())
+                rim.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 135))
+                rim.setColorAt(1.0, QColor(255, 255, 255, 34))
+                painter.setPen(QPen(rim, 1.0))
+            elif t.is_light:
+                painter.setPen(QPen(QColor(255, 255, 255, 195), 1.0))
             else:
-                border_grad.setColorAt(0.0, QColor(*t.specular_top_rgba))
-                border_grad.setColorAt(1.0, QColor(*t.specular_bottom_rgba))
-            painter.setPen(QPen(border_grad, 1.35 if self._hovered else 1.1))
+                # Ultra-refined OLED hairline border
+                painter.setPen(QPen(QColor(255, 255, 255, 36 if self._hovered else 24), 1.0))
             painter.drawPath(path)
-
-            # Fine inner highlight hairline
-            inner_rect = rect.adjusted(1.2, 1.2, -1.2, -1.2)
-            inner_path = self._panel_path(inner_rect, max(4.0, self._radius - 1.2))
-            inner_grad = QLinearGradient(inner_rect.left(), inner_rect.top(), inner_rect.left(), inner_rect.bottom())
-            inner_grad.setColorAt(0.0, QColor(255, 255, 255, 90 if t.is_light else 36))
-            inner_grad.setColorAt(0.55, QColor(255, 255, 255, 0))
-            painter.setPen(QPen(inner_grad, 0.8))
-            painter.drawPath(inner_path)
 
 
 def build_pill_stylesheet(theme_id: str) -> str:
-    """Clean themed QSS helper for buttons, sliders, toggles, and scrollbars."""
     t = get_theme(theme_id)
     txt = t.text_primary
-    sub = t.text_secondary
+    sub = "#858D9E" if not t.is_light else "#4B5563"
     acc = t.accent_hex
-    chip_bg = f"rgba({t.chip_rgba[0]}, {t.chip_rgba[1]}, {t.chip_rgba[2]}, {t.chip_rgba[3]})"
-    hover_bg = "rgba(0,0,0,28)" if t.is_light else "rgba(255,255,255,52)"
-    pressed_bg = "rgba(0,0,0,46)" if t.is_light else "rgba(255,255,255,78)"
-    border_col = "rgba(0,0,0,28)" if t.is_light else "rgba(255,255,255,44)"
+    chip = "rgba(255,255,255,14)" if not t.is_light else "rgba(0,0,0,12)"
+    hover = "rgba(255,255,255,26)" if not t.is_light else "rgba(0,0,0,22)"
+    border = "rgba(255,255,255,22)" if not t.is_light else "rgba(0,0,0,24)"
 
     return f"""
         QLabel {{
@@ -215,72 +220,58 @@ def build_pill_stylesheet(theme_id: str) -> str:
         QLabel[role="accent"] {{
             color: {acc};
             font-weight: 700;
-            letter-spacing: 0.8px;
+            letter-spacing: 0.9px;
         }}
         QPushButton {{
             color: {txt};
-            background: {chip_bg};
-            border: 1px solid {border_col};
-            border-radius: 12px;
+            background: {chip};
+            border: 1px solid {border};
+            border-radius: 10px;
             padding: 6px 12px;
             font-family: "Segoe UI Variable Text", "Segoe UI";
-            font-size: 12px;
+            font-size: 11.5px;
             font-weight: 600;
         }}
         QPushButton:hover {{
-            background: {hover_bg};
-            border: 1px solid {acc};
-        }}
-        QPushButton:pressed {{
-            background: {pressed_bg};
+            background: {hover};
+            border: 1px solid rgba(255,255,255,48);
         }}
         QPushButton[accent="true"] {{
-            background: {acc};
-            color: #08101E;
-            border: 1px solid rgba(255,255,255,140);
+            background: #F2F4F8;
+            color: #090B10;
+            border: none;
         }}
         QPushButton[accent="true"]:hover {{
-            background: {t.accent2_hex};
+            background: #FFFFFF;
         }}
         QSlider::groove:horizontal {{
-            height: 6px;
-            border-radius: 3px;
-            background: {chip_bg};
+            height: 3px;
+            border-radius: 1px;
+            background: rgba(255,255,255,42);
         }}
         QSlider::sub-page:horizontal {{
-            background: {acc};
-            border-radius: 3px;
+            background: #F2F4F8;
+            border-radius: 1px;
         }}
         QSlider::handle:horizontal {{
             background: #FFFFFF;
-            border: 2px solid {acc};
-            width: 14px;
-            height: 14px;
+            width: 12px;
+            height: 12px;
             margin: -5px 0;
-            border-radius: 8px;
-        }}
-        QProgressBar {{
-            border: none;
-            border-radius: 3px;
-            background: {chip_bg};
-            height: 6px;
-            text-align: center;
-        }}
-        QProgressBar::chunk {{
-            border-radius: 3px;
-            background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {acc}, stop:1 {t.accent2_hex});
+            border-radius: 6px;
         }}
         QLineEdit, QTextEdit {{
             color: {txt};
-            background: {chip_bg};
-            border: 1px solid {border_col};
+            background: rgba(255,255,255,12);
+            border: 1px solid {border};
             border-radius: 10px;
-            padding: 6px 10px;
+            padding: 7px 12px;
             selection-background-color: {acc};
             font-family: "Segoe UI Variable Text", "Segoe UI";
+            font-size: 12px;
         }}
         QLineEdit:focus, QTextEdit:focus {{
-            border: 1px solid {acc};
+            border: 1px solid rgba(255,255,255,70);
         }}
         QScrollArea {{
             background: transparent;
@@ -288,32 +279,15 @@ def build_pill_stylesheet(theme_id: str) -> str:
         }}
         QScrollBar:vertical {{
             background: transparent;
-            width: 6px;
+            width: 5px;
             margin: 2px;
         }}
         QScrollBar::handle:vertical {{
-            background: {border_col};
-            border-radius: 3px;
+            background: rgba(255,255,255,42);
+            border-radius: 2px;
             min-height: 24px;
         }}
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
             height: 0px;
-        }}
-        QCheckBox {{
-            color: {txt};
-            font-family: "Segoe UI Variable Text", "Segoe UI";
-            font-size: 13px;
-            spacing: 10px;
-        }}
-        QCheckBox::indicator {{
-            width: 38px;
-            height: 22px;
-            border-radius: 11px;
-            background: {chip_bg};
-            border: 1px solid {border_col};
-        }}
-        QCheckBox::indicator:checked {{
-            background: {acc};
-            border: 1px solid rgba(255,255,255,150);
         }}
     """

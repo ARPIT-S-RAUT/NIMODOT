@@ -80,17 +80,25 @@ class Database:
 
     def _seed_defaults(self) -> None:
         with self._lock:
-            row = self._conn.execute("SELECT COUNT(*) FROM widgets").fetchone()
-            if row[0] == 0:
-                defaults = [
-                    WidgetConfig(id="w-clock", type="clock", enabled=True, left=34, top=88),
-                    WidgetConfig(id="w-system", type="system_pulse", enabled=True, left=34, top=268),
-                    WidgetConfig(id="w-media", type="media_deck", enabled=True, left=34, top=462),
-                    WidgetConfig(id="w-fps", type="gaming_fps", enabled=False, left=316, top=88),
-                    WidgetConfig(id="w-note", type="quick_note", enabled=False, left=316, top=268),
-                ]
-                for w in defaults:
-                    self.upsert_widget(w)
+            # Ensure all built-in widgets exist cleanly (supports upgrades from v0.2 -> v0.3)
+            defaults = [
+                WidgetConfig(id="w-clock", type="clock", enabled=True, left=34, top=72),
+                WidgetConfig(id="w-focus", type="focus_ring", enabled=True, left=306, top=72),
+                WidgetConfig(id="w-system", type="system_pulse", enabled=True, left=34, top=206),
+                WidgetConfig(id="w-calendar", type="week_calendar", enabled=True, left=306, top=196),
+                WidgetConfig(id="w-media", type="media_deck", enabled=False, left=34, top=356),
+                WidgetConfig(id="w-fps", type="gaming_fps", enabled=False, left=306, top=336),
+                WidgetConfig(id="w-note", type="quick_note", enabled=False, left=34, top=490),
+            ]
+            for w in defaults:
+                self._conn.execute(
+                    """
+                    INSERT OR IGNORE INTO widgets (id, type, enabled, left_pos, top_pos, locked, note_text)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (w.id, w.type, int(w.enabled), w.left, w.top, int(w.locked), w.note_text),
+                )
+            self._conn.commit()
 
             row = self._conn.execute("SELECT COUNT(*) FROM pinned_apps").fetchone()
             if row[0] == 0:
