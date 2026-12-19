@@ -432,7 +432,8 @@ class SettingsWindow(QWidget):
         lay.addWidget(self._divider())
 
         preview = QFrame()
-        preview.setStyleSheet("background: rgba(255,255,255,8); border: 1px solid rgba(255,255,255,16); border-radius: 14px;")
+        preview.setObjectName("NimoPreviewCard")
+        preview.setStyleSheet("QFrame#NimoPreviewCard { background: rgba(255,255,255,8); border: 1px solid rgba(255,255,255,16); border-radius: 14px; }")
         pr = QHBoxLayout(preview)
         pr.setContentsMargins(16, 12, 16, 12)
         self.preview_nimo = NimoBotWidget(size=78)
@@ -553,7 +554,8 @@ class SettingsWindow(QWidget):
         lay.addWidget(self._divider())
 
         card = QFrame()
-        card.setStyleSheet("background: rgba(255,255,255,8); border: 1px solid rgba(255,255,255,16); border-radius: 14px;")
+        card.setObjectName("ApiCard")
+        card.setStyleSheet("QFrame#ApiCard { background: rgba(255,255,255,8); border: 1px solid rgba(255,255,255,16); border-radius: 14px; }")
         cl = QVBoxLayout(card)
         cl.setContentsMargins(16, 14, 16, 14)
         self.lbl_api = QLabel(f"REST: {self.api_url}\nDocs: {self.api_url}/docs\nWS:   ws://127.0.0.1:8765/ws/live")

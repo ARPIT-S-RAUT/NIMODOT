@@ -189,6 +189,11 @@ class DockWindow(QWidget):
     def _tick(self) -> None:
         self.lbl_clock.setText(time.strftime("%H:%M"))
         self.lbl_date.setText(time.strftime("%d %b"))
+        # Keep Windows taskbar hidden when replacing it (Explorer may re-show after Win key or sleep)
+        if self._settings.dock_enabled and self._settings.hide_native_taskbar:
+            tray = win32.user32.FindWindowW("Shell_TrayWnd", None)
+            if tray and win32.user32.IsWindowVisible(tray):
+                self.taskbar.set_native_hidden(True)
         self._refresh_running()
 
     def _refresh_running(self) -> None:
@@ -265,6 +270,21 @@ class DockWindow(QWidget):
         else:
             y = ay + ah - self.height() - max(6, self._settings.dock_bottom_margin - 2)
         self.move(x, y)
+
+    def contextMenuEvent(self, e) -> None:
+        menu = QMenu(self)
+        a_set = QAction("Open NIMODOT Settings", menu)
+        a_set.triggered.connect(self.open_settings_requested.emit)
+        a_tb = QAction("Restore Windows Taskbar" if self._settings.hide_native_taskbar else "Replace Windows Taskbar", menu)
+        a_tb.triggered.connect(self._toggle_replace_taskbar)
+        menu.addAction(a_set)
+        menu.addAction(a_tb)
+        menu.exec(e.globalPos())
+
+    def _toggle_replace_taskbar(self) -> None:
+        self._settings.hide_native_taskbar = not self._settings.hide_native_taskbar
+        self.db.save_settings(self._settings)
+        self.apply_settings(self._settings)
 
     def showEvent(self, e) -> None:
         super().showEvent(e)

@@ -81,11 +81,11 @@ class AppSettings(BaseModel):
     # Custom Dock
     dock_enabled: bool = True
     dock_icon_size: int = Field(default=46, ge=34, le=62)
-    dock_bottom_margin: int = Field(default=12, ge=0, le=60)
+    dock_bottom_margin: int = Field(default=10, ge=0, le=60)
     dock_hover_magnification: bool = True
     dock_show_running_apps: bool = True
     dock_show_status_capsule: bool = True
-    hide_native_taskbar: bool = False
+    hide_native_taskbar: bool = True
 
     # General / API
     launch_at_startup: bool = False

@@ -1,7 +1,7 @@
 # NIMODOT
 
-> **Full-Stack Python Edition (`v0.3.0`)** — The previous C#/.NET 8 release (`v0.1.0`) is preserved on the [`v1-csharp`](https://github.com/ARPIT-S-RAUT/NIMODOT/tree/v1-csharp) branch and [`v0.1.0` Release](https://github.com/ARPIT-S-RAUT/NIMODOT/releases/tag/v0.1.0).  
-> **Download Windows EXE (`v0.3.0`):** [**Download NIMODOT-v0.3.0-win-x64.exe**](https://github.com/ARPIT-S-RAUT/NIMODOT/releases/download/v0.3.0/NIMODOT-v0.3.0-win-x64.exe) · [All Releases](https://github.com/ARPIT-S-RAUT/NIMODOT/releases)
+> **Full-Stack Python Edition (`v0.3.1`)** — The previous C#/.NET 8 release (`v0.1.0`) is preserved on the [`v1-csharp`](https://github.com/ARPIT-S-RAUT/NIMODOT/tree/v1-csharp) branch and [`v0.1.0` Release](https://github.com/ARPIT-S-RAUT/NIMODOT/releases/tag/v0.1.0).  
+> **Download Windows EXE (`v0.3.1`):** [**Download NIMODOT-v0.3.1-win-x64.exe**](https://github.com/ARPIT-S-RAUT/NIMODOT/releases/download/v0.3.1/NIMODOT-v0.3.1-win-x64.exe) · [All Releases](https://github.com/ARPIT-S-RAUT/NIMODOT/releases)
 
 An independent, free, native **Windows 10/11** desktop enhancement suite featuring a **Liquid Glass Dynamic Island**, **Gaming FPS HUD**, **expressive Nimo bot companion**, **desktop widgets**, **custom glass dock**, **SQLite persistence**, and a **local FastAPI REST + WebSocket API**.
 
