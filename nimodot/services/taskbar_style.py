@@ -271,6 +271,8 @@ class TaskbarStyleService(QObject):
         self._opacity = 0.55
         self._dynamic_max = True
         self._tint_theme = True
+        self._match_media_color = True
+        self._media_cover_rgb: tuple[int, int, int] | None = None
         self._theme_id = "obsidian"
         self._seq = 0
         self._injected_pid = 0
@@ -358,13 +360,30 @@ class TaskbarStyleService(QObject):
         dynamic_maximized: bool,
         tint_from_theme: bool,
         theme_id: str,
+        match_media_color: bool = True,
     ) -> None:
         self._style = style
         self._opacity = max(0.0, min(1.0, opacity))
         self._dynamic_max = dynamic_maximized
         self._tint_theme = tint_from_theme
+        self._match_media_color = match_media_color
         self._theme_id = theme_id
         self.apply_now()
+
+    def set_media_color(self, hex_color: str, is_playing: bool) -> None:
+        rgb: tuple[int, int, int] | None = None
+        if is_playing and hex_color and hex_color.startswith("#") and len(hex_color) == 7:
+            try:
+                rgb = (
+                    int(hex_color[1:3], 16),
+                    int(hex_color[3:5], 16),
+                    int(hex_color[5:7], 16),
+                )
+            except ValueError:
+                rgb = None
+        if rgb != self._media_cover_rgb:
+            self._media_cover_rgb = rgb
+            self.apply_now()
 
     def apply_now(self) -> None:
         self._ensure_tap_injected()
@@ -378,23 +397,37 @@ class TaskbarStyleService(QObject):
             style = "opaque"
 
         t = get_theme(self._theme_id)
-        if self._tint_theme:
+        use_media = self._match_media_color and self._media_cover_rgb is not None
+        if use_media and self._media_cover_rgb is not None:
+            mr, mg, mb = self._media_cover_rgb
+            br, bg, bb = t.base_rgb
+            # Keep taskbar slightly deepened so icons & tray labels stay crisp
+            r = int(mr * 0.72 + br * 0.28)
+            g = int(mg * 0.72 + bg * 0.28)
+            b = int(mb * 0.72 + bb * 0.28)
+        elif self._tint_theme:
             r, g, b = t.base_rgb
         else:
             r, g, b = (12, 13, 18)
 
         mode = MODE_MAP.get(style, 0)
         if style == "clear":
-            state = ACCENT_ENABLE_TRANSPARENTGRADIENT
-            alpha = 1
-            col = _abgr(0, 0, 0, 1)
+            if use_media:
+                # Subtle ambient cover-color wash over transparent taskbar while playing
+                state = ACCENT_ENABLE_TRANSPARENTGRADIENT
+                alpha = max(36, min(92, int(self._opacity * 95)))
+                col = _abgr(r, g, b, alpha)
+            else:
+                state = ACCENT_ENABLE_TRANSPARENTGRADIENT
+                alpha = 1
+                col = _abgr(0, 0, 0, 1)
         elif style == "blur":
             state = ACCENT_ENABLE_BLURBEHIND
-            alpha = max(12, int(self._opacity * 175))
+            alpha = max(24 if use_media else 12, int(self._opacity * 175))
             col = _abgr(r, g, b, alpha)
         elif style == "acrylic":
             state = ACCENT_ENABLE_ACRYLICBLURBEHIND
-            alpha = max(18, int(self._opacity * 195))
+            alpha = max(32 if use_media else 18, int(self._opacity * 195))
             col = _abgr(r, g, b, alpha)
         elif style == "opaque":
             state = ACCENT_ENABLE_GRADIENT

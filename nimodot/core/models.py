@@ -104,6 +104,7 @@ class AppSettings(BaseModel):
     taskbar_opacity: float = Field(default=0.55, ge=0.0, le=1.0)
     taskbar_dynamic_maximized: bool = True
     taskbar_tint_from_theme: bool = True
+    taskbar_match_media_color: bool = True
 
     # General / API
     launch_at_startup: bool = False
@@ -182,3 +183,4 @@ class SettingsPatch(BaseModel):
     taskbar_opacity: float | None = Field(default=None, ge=0.0, le=1.0)
     taskbar_dynamic_maximized: bool | None = None
     taskbar_tint_from_theme: bool | None = None
+    taskbar_match_media_color: bool | None = None

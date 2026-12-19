@@ -70,6 +70,7 @@ def main() -> int:
         settings.taskbar_dynamic_maximized,
         settings.taskbar_tint_from_theme,
         settings.theme,
+        settings.taskbar_match_media_color,
     )
 
     monitor = SystemMonitorService(on_update=lambda snap: bus.telemetry_updated.emit(snap))
@@ -112,6 +113,7 @@ def main() -> int:
             s.taskbar_dynamic_maximized,
             s.taskbar_tint_from_theme,
             s.theme,
+            s.taskbar_match_media_color,
         )
         for w in widgets:
             w.apply_settings(s)
@@ -139,6 +141,7 @@ def main() -> int:
 
     def on_media(m) -> None:
         island.update_media(m)
+        taskbar_style.set_media_color(m.cover_color, m.is_playing)
         for w in widgets:
             w.update_media(m)
         api.broadcast({"type": "media", "data": m.model_dump()})

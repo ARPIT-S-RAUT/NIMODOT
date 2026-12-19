@@ -647,6 +647,10 @@ class SettingsWindow(QWidget):
         self.sw_tb_theme.toggled.connect(self._save_toggles)
         lay.addWidget(SettingRow("Match NIMODOT theme", "Tint blur/acrylic/opaque taskbar using your active theme color", self.sw_tb_theme))
 
+        self.sw_tb_media = ToggleSwitch(True)
+        self.sw_tb_media.toggled.connect(self._save_toggles)
+        lay.addWidget(SettingRow("Match media cover color", "Sync taskbar tint with the active song or video cover art", self.sw_tb_media))
+
         lay.addWidget(self._divider())
         self.lbl_tb_status = QLabel(f"Engine: {self.taskbar_style.tap_status}")
         self.lbl_tb_status.setFont(QFont("Segoe UI Variable Text", 8))
@@ -783,6 +787,7 @@ class SettingsWindow(QWidget):
         self.val_tb_op.setText(f"{int(s.taskbar_opacity * 100)}%")
         self.sw_tb_max.setChecked(s.taskbar_dynamic_maximized)
         self.sw_tb_theme.setChecked(s.taskbar_tint_from_theme)
+        self.sw_tb_media.setChecked(s.taskbar_match_media_color)
 
         self.sw_startup.setChecked(win32.is_startup_enabled())
         st = self.db.get_stats()
@@ -872,6 +877,7 @@ class SettingsWindow(QWidget):
         s.widgets_enabled = self.sw_widgets_en.isChecked()
         s.taskbar_dynamic_maximized = self.sw_tb_max.isChecked()
         s.taskbar_tint_from_theme = self.sw_tb_theme.isChecked()
+        s.taskbar_match_media_color = self.sw_tb_media.isChecked()
         self._commit()
 
     def _on_viz_changed(self, theme: str) -> None:
