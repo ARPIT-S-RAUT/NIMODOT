@@ -1,11 +1,10 @@
-"""NIMODOT application entrypoint — Full-Stack Python Edition."""
+"""NIMODOT application entrypoint — Full-Stack Python Edition (v0.6.0)."""
 from __future__ import annotations
 
 import atexit
 import ctypes
 import sys
 import traceback
-from pathlib import Path
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
@@ -17,10 +16,9 @@ from .services import win32
 from .services.discord_svc import DiscordService
 from .services.media import MediaService
 from .services.monitor import SystemMonitorService
-from .services.taskbar import TaskbarService
+from .services.taskbar_style import TaskbarStyleService
 from .services.updater import UpdateChecker
 from .services.wallpaper import LiveWallpaperWindow
-from .ui.dock import DockWindow
 from .ui.island import IslandWindow
 from .ui.settings_window import SettingsWindow
 from .ui.tray import NimodotTray
@@ -40,7 +38,7 @@ def _log_error(exc_type, exc_val, exc_tb) -> None:
 class SingleInstanceLock:
     def __init__(self, name: str = "Local\\NIMODOT_Python_SingleInstance") -> None:
         self._handle = ctypes.windll.kernel32.CreateMutexW(None, False, name)
-        self.already_running = ctypes.windll.kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
+        self.already_running = ctypes.windll.kernel32.GetLastError() == 183
 
     def release(self) -> None:
         if self._handle:
@@ -63,25 +61,33 @@ def main() -> int:
     db = Database()
     settings = db.load_settings()
     bus = AppEventBus()
-    taskbar = TaskbarService()
 
-    # Forward service callbacks safely into Qt signals
+    # TranslucentTB-style native Windows taskbar customizer (always keeps real taskbar!)
+    taskbar_style = TaskbarStyleService()
+    taskbar_style.configure(
+        settings.taskbar_style,
+        settings.taskbar_opacity,
+        settings.taskbar_dynamic_maximized,
+        settings.taskbar_tint_from_theme,
+        settings.theme,
+    )
+
     monitor = SystemMonitorService(on_update=lambda snap: bus.telemetry_updated.emit(snap))
     media = MediaService(on_update=lambda state: bus.media_updated.emit(state))
     discord = DiscordService(mute_hotkey=settings.discord_mute_hotkey, deafen_hotkey=settings.discord_deafen_hotkey)
     updater = UpdateChecker(auto_check=settings.check_updates_automatically)
+
+    # Lively-style Win11 24H2+/Win10 MP4 live wallpaper engine
     wallpaper = LiveWallpaperWindow()
     wallpaper.configure(settings.live_wallpaper_enabled, settings.live_wallpaper_path, settings.live_wallpaper_muted)
 
-    # FastAPI local REST + WebSocket backend
+    # Local FastAPI REST + WebSocket server
     api = LocalApiServer(db=db, bus=bus, monitor=monitor, media=media, port=settings.api_port)
     if settings.api_enabled:
         api.start()
 
-    # Desktop Windows
     island = IslandWindow(db=db, monitor=monitor, media=media, discord=discord)
-    dock = DockWindow(db=db, taskbar=taskbar, monitor=monitor)
-    hub = SettingsWindow(db=db, taskbar=taskbar, api_url=api.url, monitor=monitor, media=media)
+    hub = SettingsWindow(db=db, taskbar_style=taskbar_style, api_url=api.url, monitor=monitor, media=media)
     tray = NimodotTray(api_docs_url=api.docs_url)
 
     widgets: list[DesktopWidgetWindow] = []
@@ -100,7 +106,13 @@ def main() -> int:
 
     def apply_all_settings(s) -> None:
         island.apply_settings(s)
-        dock.apply_settings(s)
+        taskbar_style.configure(
+            s.taskbar_style,
+            s.taskbar_opacity,
+            s.taskbar_dynamic_maximized,
+            s.taskbar_tint_from_theme,
+            s.theme,
+        )
         for w in widgets:
             w.apply_settings(s)
         discord.reconfigure(s.discord_mute_hotkey, s.discord_deafen_hotkey)
@@ -113,12 +125,10 @@ def main() -> int:
         hub.raise_()
         hub.activateWindow()
 
-    # Record periodic telemetry history to SQLite & stream via WebSocket
     _tick_counter = {"n": 0}
 
     def on_telemetry(snap) -> None:
         island.update_telemetry(snap)
-        dock.update_telemetry(snap)
         wallpaper.set_fullscreen_pause(snap.fullscreen_app, db.load_settings().live_wallpaper_pause_fullscreen)
         for w in widgets:
             w.update_telemetry(snap)
@@ -133,19 +143,6 @@ def main() -> int:
             w.update_media(m)
         api.broadcast({"type": "media", "data": m.model_dump()})
 
-    def shutdown() -> None:
-        monitor.stop()
-        media.stop()
-        discord.stop()
-        updater.stop()
-        wallpaper.stop_wallpaper()
-        api.stop()
-        taskbar.shutdown()
-        db.close()
-        lock.release()
-        tray.hide()
-        app.quit()
-
     def on_update_available(info) -> None:
         hub.show_update_available(info)
         island.show_toast(f"Update v{info.version} ready!")
@@ -156,48 +153,52 @@ def main() -> int:
             4500,
         )
 
-    # Wire Signals
+    def shutdown() -> None:
+        monitor.stop()
+        media.stop()
+        discord.stop()
+        updater.stop()
+        wallpaper.stop_wallpaper()
+        api.stop()
+        taskbar_style.stop()
+        db.close()
+        lock.release()
+        tray.hide()
+        app.quit()
+
     bus.settings_changed.connect(apply_all_settings)
-    discord.state_changed.connect(island.update_discord)
-    updater.update_available.connect(on_update_available)
-    updater.up_to_date.connect(hub.show_up_to_date)
-    hub.check_updates_requested.connect(updater.check_async)
     bus.telemetry_updated.connect(on_telemetry)
     bus.media_updated.connect(on_media)
     bus.shelf_changed.connect(island.refresh_shelf)
     bus.widgets_changed.connect(build_widgets)
-    bus.pinned_apps_changed.connect(dock.rebuild_pinned)
     bus.ws_clients_changed.connect(hub.set_ws_clients)
     bus.pet_triggered.connect(lambda msg: island.show_toast(msg))
     bus.open_settings_requested.connect(show_hub)
     bus.quit_requested.connect(shutdown)
 
+    discord.state_changed.connect(island.update_discord)
+    updater.update_available.connect(on_update_available)
+    updater.up_to_date.connect(hub.show_up_to_date)
+    hub.check_updates_requested.connect(updater.check_async)
+
     island.open_settings_requested.connect(show_hub)
     island.settings_changed.connect(lambda s: bus.settings_changed.emit(s))
-    dock.open_settings_requested.connect(show_hub)
-    dock.settings_changed.connect(lambda s: bus.settings_changed.emit(s))
-    dock.exit_requested.connect(shutdown)
     hub.settings_updated.connect(lambda s: bus.settings_changed.emit(s))
     hub.widgets_updated.connect(build_widgets)
-    hub.pinned_apps_updated.connect(dock.rebuild_pinned)
     hub.exit_requested.connect(shutdown)
 
     tray.open_settings.connect(show_hub)
     tray.toggle_island.connect(lambda: _flip_setting(db, bus, "island_enabled"))
     tray.toggle_fps_hud.connect(lambda: _flip_setting(db, bus, "gaming_fps_overlay"))
     tray.toggle_widgets.connect(lambda: _flip_setting(db, bus, "widgets_enabled"))
-    tray.toggle_dock.connect(lambda: _flip_setting(db, bus, "dock_enabled"))
     tray.toggle_sleep.connect(lambda: _flip_sleep(db, bus, island))
-    tray.restore_taskbar.connect(lambda: _restore_tb(db, bus, taskbar))
+    tray.restore_taskbar.connect(lambda: _restore_tb(db, bus, taskbar_style))
     tray.exit_app.connect(shutdown)
 
-    # Show UI
     build_widgets()
     island.show()
-    dock.show()
     tray.show()
 
-    # Push initial snapshots
     on_telemetry(monitor.latest)
     on_media(media.latest)
 
@@ -205,8 +206,8 @@ def main() -> int:
         settings.first_run_completed = True
         db.save_settings(settings)
         tray.showMessage(
-            "NIMODOT v0.2 is live ✨",
-            f"Hover the top pill for Nimo's hub, or explore the local API at {api.docs_url}",
+            "NIMODOT v0.6 is live ✨",
+            "Hover the top notch for Nimo's hub, or double-click the tray icon for Settings.",
             tray.MessageIcon.NoIcon,
             3200,
         )
@@ -230,9 +231,9 @@ def _flip_sleep(db: Database, bus: AppEventBus, island: IslandWindow) -> None:
     island.show_toast("zzZ… goodnight!" if s.companion_sleeping else "Nimo is awake! ✨")
 
 
-def _restore_tb(db: Database, bus: AppEventBus, taskbar: TaskbarService) -> None:
+def _restore_tb(db: Database, bus: AppEventBus, taskbar_style: TaskbarStyleService) -> None:
     s = db.load_settings()
-    s.hide_native_taskbar = False
-    taskbar.restore_native()
+    s.taskbar_style = "normal"
+    taskbar_style.restore_default()
     db.save_settings(s)
     bus.settings_changed.emit(s)

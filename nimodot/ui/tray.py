@@ -80,7 +80,6 @@ class NimodotTray(QSystemTrayIcon):
             ("Toggle Dynamic Island", self.toggle_island),
             ("Toggle Gaming FPS HUD", self.toggle_fps_hud),
             ("Toggle Desktop Widgets", self.toggle_widgets),
-            ("Toggle Custom Dock", self.toggle_dock),
             ("Sleep / Wake Nimo", self.toggle_sleep),
         ):
             act = QAction(text, menu)

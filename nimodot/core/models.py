@@ -21,6 +21,7 @@ IslandStyle = Literal["floating_pill", "edge_notch"]
 CompanionMood = Literal["auto", "happy", "focused", "gaming", "chill", "sleepy"]
 WidgetType = Literal["clock", "system_pulse", "media_deck", "quick_note", "gaming_fps", "focus_ring", "week_calendar"]
 VisualizerTheme = Literal["bars", "wave", "mirror", "dots", "orbit"]
+TaskbarStyle = Literal["clear", "acrylic", "blur", "opaque", "normal"]
 
 
 class WidgetConfig(BaseModel):
@@ -98,14 +99,11 @@ class AppSettings(BaseModel):
     # Desktop Widgets
     widgets_enabled: bool = True
 
-    # Custom Dock
-    dock_enabled: bool = True
-    dock_icon_size: int = Field(default=46, ge=34, le=62)
-    dock_bottom_margin: int = Field(default=10, ge=0, le=60)
-    dock_hover_magnification: bool = True
-    dock_show_running_apps: bool = True
-    dock_show_status_capsule: bool = True
-    hide_native_taskbar: bool = True
+    # Native Windows Taskbar Styling (TranslucentTB-style)
+    taskbar_style: TaskbarStyle = "clear"
+    taskbar_opacity: float = Field(default=0.55, ge=0.0, le=1.0)
+    taskbar_dynamic_maximized: bool = True
+    taskbar_tint_from_theme: bool = True
 
     # General / API
     launch_at_startup: bool = False
@@ -180,9 +178,7 @@ class SettingsPatch(BaseModel):
     companion_react_music: bool | None = None
     companion_sleeping: bool | None = None
     widgets_enabled: bool | None = None
-    dock_enabled: bool | None = None
-    dock_icon_size: int | None = Field(default=None, ge=34, le=62)
-    dock_hover_magnification: bool | None = None
-    dock_show_running_apps: bool | None = None
-    dock_show_status_capsule: bool | None = None
-    hide_native_taskbar: bool | None = None
+    taskbar_style: TaskbarStyle | None = None
+    taskbar_opacity: float | None = Field(default=None, ge=0.0, le=1.0)
+    taskbar_dynamic_maximized: bool | None = None
+    taskbar_tint_from_theme: bool | None = None

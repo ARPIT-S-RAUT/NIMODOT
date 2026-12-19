@@ -28,7 +28,7 @@ from ..core.themes import THEMES, get_theme
 from ..services import win32
 from ..services.media import MediaService
 from ..services.monitor import SystemMonitorService
-from ..services.taskbar import TaskbarService
+from ..services.taskbar_style import TaskbarStyleService
 from ..services.updater import UpdateInfo
 from ..services.wallpaper import validate_mp4_wallpaper
 from .companion import NimoBotWidget
@@ -167,14 +167,14 @@ class SettingsWindow(QWidget):
     def __init__(
         self,
         db: Database,
-        taskbar: TaskbarService,
+        taskbar_style: TaskbarStyleService,
         api_url: str,
         monitor: SystemMonitorService | None = None,
         media: MediaService | None = None,
     ) -> None:
         super().__init__(None)
         self.db = db
-        self.taskbar = taskbar
+        self.taskbar_style = taskbar_style
         self.api_url = api_url
         self.monitor = monitor
         self.media = media
@@ -250,7 +250,7 @@ class SettingsWindow(QWidget):
             ("wallpaper", "Live Wallpaper"),
             ("bot", "Companion"),
             ("grid", "Widgets"),
-            ("dock", "Taskbar & Dock"),
+            ("dock", "Taskbar Style"),
             ("api", "API & Updates"),
         ]
         for idx, (ico, lbl) in enumerate(nav_defs):
@@ -614,46 +614,41 @@ class SettingsWindow(QWidget):
         lay.addStretch(1)
         return w
 
-    # ── Page 4: Dock ──────────────────────────────────────────────
+    # ── Page 5: Native Taskbar Style (TranslucentTB-style) ────────
     def _build_dock(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 10, 16)
-        lay.setSpacing(8)
-        lay.addLayout(self._header("Bottom Bar", "Taskbar & Dock"))
+        lay.setSpacing(10)
+        lay.addLayout(self._header("Windows Taskbar", "Taskbar Style"))
         lay.addWidget(self._divider())
 
-        self.sw_dock_en = ToggleSwitch(True)
-        self.sw_dock_run = ToggleSwitch(True)
-        self.sw_dock_stat = ToggleSwitch(True)
-        self.sw_hide_tb = ToggleSwitch(False)
-        for sw in (self.sw_dock_en, self.sw_dock_run, self.sw_dock_stat, self.sw_hide_tb):
-            sw.toggled.connect(self._save_toggles)
-        lay.addWidget(SettingRow("Enable custom dock", "Centered Liquid Glass bottom shelf", self.sw_dock_en))
-        lay.addWidget(SettingRow("Running windows", "Show live open apps with active dots", self.sw_dock_run))
-        lay.addWidget(SettingRow("Status capsule", "Mute, battery % and clock on right side", self.sw_dock_stat))
-        lay.addWidget(SettingRow("Hide Windows taskbar", "Auto-restores safely when NIMODOT exits", self.sw_hide_tb))
+        desc = QLabel("Styles your real Windows 10/11 taskbar directly (like TranslucentTB) — keeping Start, Search, Wi-Fi, Bluetooth & System Tray 100% native.")
+        desc.setWordWrap(True)
+        desc.setProperty("role", "muted")
+        desc.setFont(QFont("Segoe UI Variable Text", 9))
+        lay.addWidget(desc)
 
-        r_sz, self.sl_dock_sz, self.val_dock_sz = self._slider_row("Icon size", 36, 52, " px", self._on_dock_size_changed)
-        lay.addLayout(r_sz)
+        self.seg_tb_style = SegmentedControl(
+            [("clear", "Clear"), ("acrylic", "Acrylic"), ("blur", "Blur"), ("opaque", "Opaque"), ("normal", "Normal")],
+            active="clear",
+        )
+        self.seg_tb_style.changed.connect(self._on_tb_style_changed)
+        lay.addWidget(self.seg_tb_style)
+
+        r_op, self.sl_tb_op, self.val_tb_op = self._slider_row("Tint opacity", 0, 100, "%", self._on_tb_opacity_changed)
+        lay.addLayout(r_op)
+
+        self.sw_tb_max = ToggleSwitch(True)
+        self.sw_tb_max.toggled.connect(self._save_toggles)
+        lay.addWidget(SettingRow("Opaque when maximized", "Switches to solid theme color whenever a window is maximized", self.sw_tb_max))
+
+        self.sw_tb_theme = ToggleSwitch(True)
+        self.sw_tb_theme.toggled.connect(self._save_toggles)
+        lay.addWidget(SettingRow("Match NIMODOT theme", "Tint blur/acrylic/opaque taskbar using your active theme color", self.sw_tb_theme))
 
         lay.addWidget(self._divider())
-        add_row = QHBoxLayout()
-        self.ed_pin_name = QLineEdit()
-        self.ed_pin_name.setPlaceholderText("Name")
-        self.ed_pin_path = QLineEdit()
-        self.ed_pin_path.setPlaceholderText("Executable or URI (e.g. notepad.exe)")
-        btn_add = QPushButton("Pin App")
-        btn_add.setStyleSheet("background: #F2F4F8; color: #090B10; border: none; border-radius: 10px; padding: 6px 14px; font-weight: 700;")
-        btn_add.clicked.connect(self._add_pinned_app)
-        add_row.addWidget(self.ed_pin_name, 1)
-        add_row.addWidget(self.ed_pin_path, 2)
-        add_row.addWidget(btn_add)
-        lay.addLayout(add_row)
-        self.pinned_lay = QVBoxLayout()
-        lay.addLayout(self.pinned_lay)
-
-        btn_restore = QPushButton("Restore Windows Taskbar")
+        btn_restore = QPushButton("Restore Default Windows Taskbar")
         btn_restore.clicked.connect(self._restore_taskbar)
         lay.addWidget(btn_restore, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addStretch(1)
@@ -779,20 +774,18 @@ class SettingsWindow(QWidget):
         for wt, sw in self.widget_switches.items():
             sw.setChecked(wmap[wt].enabled if wt in wmap else False)
 
-        self.sw_dock_en.setChecked(s.dock_enabled)
-        self.sw_dock_run.setChecked(s.dock_show_running_apps)
-        self.sw_dock_stat.setChecked(s.dock_show_status_capsule)
-        self.sw_hide_tb.setChecked(s.hide_native_taskbar)
-        self.sl_dock_sz.setValue(s.dock_icon_size)
-        self.val_dock_sz.setText(f"{s.dock_icon_size} px")
+        self.seg_tb_style.set_active(s.taskbar_style)
+        self.sl_tb_op.setValue(int(s.taskbar_opacity * 100))
+        self.val_tb_op.setText(f"{int(s.taskbar_opacity * 100)}%")
+        self.sw_tb_max.setChecked(s.taskbar_dynamic_maximized)
+        self.sw_tb_theme.setChecked(s.taskbar_tint_from_theme)
 
         self.sw_startup.setChecked(win32.is_startup_enabled())
         st = self.db.get_stats()
         self.lbl_db.setText(
             f"SQLite: {st['db_path']} ({st['size_kb']} KB) · "
-            f"{st['counts']['widgets']} widgets · {st['counts']['pinned_apps']} pinned · {st['counts']['telemetry_samples']} samples"
+            f"{st['counts']['widgets']} widgets · {st['counts']['telemetry_samples']} samples"
         )
-        self._refresh_pinned()
         self._apply_theme(s)
         self._loading = False
 
@@ -837,11 +830,17 @@ class SettingsWindow(QWidget):
         self.val_opacity.setText(f"{v}%")
         self._commit()
 
-    def _on_dock_size_changed(self, v: int) -> None:
+    def _on_tb_style_changed(self, style: str) -> None:
         if self._loading:
             return
-        self._settings.dock_icon_size = v
-        self.val_dock_sz.setText(f"{v} px")
+        self._settings.taskbar_style = style  # type: ignore[assignment]
+        self._commit()
+
+    def _on_tb_opacity_changed(self, v: int) -> None:
+        if self._loading:
+            return
+        self._settings.taskbar_opacity = round(v / 100.0, 2)
+        self.val_tb_op.setText(f"{v}%")
         self._commit()
 
     def _save_toggles(self, _v: bool = False) -> None:
@@ -867,10 +866,8 @@ class SettingsWindow(QWidget):
         s.companion_follow_cursor = self.sw_comp_gaze.isChecked()
         s.companion_react_music = self.sw_comp_music.isChecked()
         s.widgets_enabled = self.sw_widgets_en.isChecked()
-        s.dock_enabled = self.sw_dock_en.isChecked()
-        s.dock_show_running_apps = self.sw_dock_run.isChecked()
-        s.dock_show_status_capsule = self.sw_dock_stat.isChecked()
-        s.hide_native_taskbar = self.sw_hide_tb.isChecked()
+        s.taskbar_dynamic_maximized = self.sw_tb_max.isChecked()
+        s.taskbar_tint_from_theme = self.sw_tb_theme.isChecked()
         self._commit()
 
     def _on_viz_changed(self, theme: str) -> None:
@@ -965,41 +962,6 @@ class SettingsWindow(QWidget):
                 self.db.upsert_widget(w)
         self.widgets_updated.emit()
 
-    def _refresh_pinned(self) -> None:
-        while self.pinned_lay.count():
-            it = self.pinned_lay.takeAt(0)
-            if it.widget():
-                it.widget().deleteLater()
-        for app in self.db.get_pinned_apps():
-            rw = QWidget()
-            r = QHBoxLayout(rw)
-            r.setContentsMargins(0, 2, 0, 2)
-            r.addWidget(QLabel(app.name))
-            p = QLabel(app.path)
-            p.setProperty("role", "muted")
-            r.addWidget(p, 1)
-            bd = QPushButton("Remove")
-            bd.setStyleSheet("padding: 3px 10px; font-size: 10px;")
-            bd.clicked.connect(lambda _c=False, aid=app.id: self._remove_pinned(aid))
-            r.addWidget(bd)
-            self.pinned_lay.addWidget(rw)
-
-    def _add_pinned_app(self) -> None:
-        n = self.ed_pin_name.text().strip()
-        p = self.ed_pin_path.text().strip()
-        if not n or not p:
-            return
-        self.db.upsert_pinned_app(PinnedApp(id=f"p-{uuid.uuid4().hex[:6]}", name=n, path=p, glyph="", accent="#F2F4F8", sort_order=99))
-        self.ed_pin_name.clear()
-        self.ed_pin_path.clear()
-        self._refresh_pinned()
-        self.pinned_apps_updated.emit()
-
-    def _remove_pinned(self, aid: str) -> None:
-        self.db.delete_pinned_app(aid)
-        self._refresh_pinned()
-        self.pinned_apps_updated.emit()
-
     def _on_preview_pet(self, msg: str) -> None:
         self._settings.pet_count += 1
         self.lbl_pet_msg.setText(msg)
@@ -1014,15 +976,15 @@ class SettingsWindow(QWidget):
         self.db.save_settings(self._settings)
 
     def _restore_taskbar(self) -> None:
-        self._settings.hide_native_taskbar = False
-        self.taskbar.restore_native()
+        self._settings.taskbar_style = "normal"
+        self.taskbar_style.restore_default()
         self._loading = True
-        self.sw_hide_tb.setChecked(False)
+        self.seg_tb_style.set_active("normal")
         self._loading = False
         self._commit()
 
     def _reset_defaults(self) -> None:
-        self.taskbar.restore_native()
+        self.taskbar_style.restore_default()
         self._settings = self.db.reset_settings()
         self.load_from_db()
         self.settings_updated.emit(self._settings)
