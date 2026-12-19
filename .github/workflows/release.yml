@@ -48,10 +48,30 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ steps.meta.outputs.tag }}"
-          pyinstaller --noconfirm --onefile --windowed --name "NIMODOT-$tag-win-x64" run.py
-          $exePath = "dist/NIMODOT-$tag-win-x64.exe"
+          $exeName = "NIMODOT-$tag-win-x64"
+          pyinstaller --noconfirm --onefile --windowed `
+            --name $exeName `
+            --icon "assets/nimodot.ico" `
+            --hidden-import uvicorn.logging `
+            --hidden-import uvicorn.loops `
+            --hidden-import uvicorn.loops.auto `
+            --hidden-import uvicorn.protocols `
+            --hidden-import uvicorn.protocols.http `
+            --hidden-import uvicorn.protocols.http.auto `
+            --hidden-import uvicorn.protocols.websockets `
+            --hidden-import uvicorn.protocols.websockets.auto `
+            --hidden-import uvicorn.lifespan `
+            --hidden-import uvicorn.lifespan.on `
+            --hidden-import websockets `
+            --hidden-import websockets.legacy `
+            --hidden-import websockets.legacy.server `
+            --collect-submodules fastapi `
+            --collect-submodules starlette `
+            run.py
+
+          $exePath = "dist/$exeName.exe"
           $hash = (Get-FileHash $exePath -Algorithm SHA256).Hash
-          "exe_name=NIMODOT-$tag-win-x64.exe" >> $env:GITHUB_OUTPUT
+          "exe_name=$exeName.exe" >> $env:GITHUB_OUTPUT
           "sha256=$hash" >> $env:GITHUB_OUTPUT
 
       - name: Upload to GitHub Release
@@ -66,11 +86,16 @@ jobs:
           body: |
             ## NIMODOT ${{ steps.meta.outputs.tag }} — Full-Stack Python Edition
 
-            Download **`${{ steps.build.outputs.exe_name }}`** below and double-click to run — no Python installation required!
+            Download **`${{ steps.build.outputs.exe_name }}`** below and double-click to run — **no Python installation required!**
+
+            ### Quick Start
+            1. Download `${{ steps.build.outputs.exe_name }}`
+            2. Double-click to launch *(if Windows SmartScreen shows "Unknown publisher", click **More info → Run anyway** — normal for unsigned indie builds)*
+            3. Hover or click the top **Dynamic Island** pill to expand it, drag desktop widgets anywhere, or double-click the **Nimo** tray icon for **Settings**
 
             ### Highlights
             - **PySide6 + Liquid Glass UI** with cursor-tracking sheen, specular rims, spring animations, and **10 themes** (5 Classic + 5 Gaming including **Cyber Neon**, **Stealth RGB**, **Valorant Pulse**, **Matrix Acid**, **Sunset Gold**)
-            - **Brand-new Nimo Bot Face** with glowing visor eyes, cursor gaze, music dance, Game Mode laser brows, sleep Zzz drift & click heart/sparkle particles
+            - **Expressive Peeking Nimo Mascot** matching the new white visor character with ear cups, peeking paws, reaction ticks, music dance, Game Mode eyes, sleep Zzz drift & click heart/sparkle particles
             - **Gaming FPS HUD** (auto-hooks RTSS if present, otherwise live DWM refresh pacing + NVIDIA GPU telemetry)
             - **Local FastAPI REST & WebSocket API** at `http://127.0.0.1:8765/docs`
             - **SQLite Persistence** (`%AppData%\NIMODOT\nimodot.db`)
