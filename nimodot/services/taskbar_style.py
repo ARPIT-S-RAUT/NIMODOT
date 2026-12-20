@@ -296,6 +296,7 @@ class TaskbarStyleService(QObject):
         self._seq = 0
         self._injected_pids: dict[str, int] = {}
         self._injecting: set[str] = set()
+        self._retry_after: dict[str, float] = {}
         self._tap_status = "Initializing…"
         self._is_win11 = sys.getwindowsversion().build >= 22000
 
@@ -367,8 +368,13 @@ class TaskbarStyleService(QObject):
             if cp:
                 targets.append(("control", cp))
 
+        import time as _time
+
+        now = _time.monotonic()
         for label, pid in targets:
             if self._injected_pids.get(label) == pid or label in self._injecting:
+                continue
+            if now < self._retry_after.get(label, 0.0):
                 continue
             self._injecting.add(label)
 
@@ -377,11 +383,15 @@ class TaskbarStyleService(QObject):
                     ok, msg = _inject_xaml_tap(target_pid, dll)
                     if ok:
                         self._injected_pids[lbl] = target_pid
+                    else:
+                        # Retry gracefully (e.g. ShellExperienceHost XAML not opened yet)
+                        self._retry_after[lbl] = _time.monotonic() + 8.0
                     if lbl == "explorer":
                         active_cnt = len(self._injected_pids)
                         suffix = f" ({active_cnt} shell hosts)" if active_cnt > 1 else ""
                         self._set_tap_status(f"{msg}{suffix}")
                 except Exception as exc:
+                    self._retry_after[lbl] = _time.monotonic() + 10.0
                     if lbl == "explorer":
                         self._set_tap_status(f"TAP error: {exc}")
                 finally:
@@ -464,18 +474,24 @@ class TaskbarStyleService(QObject):
                 alpha = 1
                 col = _abgr(0, 0, 0, 1)
         elif style == "blur":
-            state = ACCENT_ENABLE_BLURBEHIND
-            alpha = max(24 if use_media else 12, int(self._opacity * 175))
+            # Windows 11 24H2/25H2 renders legacy ACCENT_ENABLE_BLURBEHIND as solid black!
+            # Use low-alpha Acrylic on Win11 for real smooth frosted blur.
+            state = ACCENT_ENABLE_ACRYLICBLURBEHIND if self._is_win11 else ACCENT_ENABLE_BLURBEHIND
+            alpha = max(14, min(95, int(self._opacity * 95)))
             col = _abgr(r, g, b, alpha)
         elif style == "acrylic":
             state = ACCENT_ENABLE_ACRYLICBLURBEHIND
-            alpha = max(32 if use_media else 18, int(self._opacity * 195))
+            alpha = max(32 if use_media else 22, int(self._opacity * 190))
             col = _abgr(r, g, b, alpha)
         elif style == "opaque":
             state = ACCENT_ENABLE_GRADIENT
+            # Avoid pitch-black blackout when theme base is near #000
+            if (r + g + b) < 50:
+                r, g, b = max(r, 28), max(g, 31), max(b, 42)
             alpha = 255
             col = _abgr(r, g, b, 255)
         else:
+            # Normal: restore XAML original brush/opacity & leave Win32 accent off
             state = ACCENT_DISABLED
             alpha = 0
             col = 0

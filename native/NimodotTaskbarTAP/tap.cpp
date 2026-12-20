@@ -150,6 +150,7 @@ struct TrackedTarget {
     double origOpacity = 1.0;
     bool hasShapeFill = false;
     bool hasPanelBg = false;
+    bool hasBorderBg = false;
     ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> origBrush;
 };
 
@@ -413,9 +414,11 @@ private:
         ComPtr<ABI::Windows::UI::Xaml::IUIElement> uiEl;
         ComPtr<ABI::Windows::UI::Xaml::Shapes::IShape> shape;
         ComPtr<ABI::Windows::UI::Xaml::Controls::IPanel> panel;
+        ComPtr<ABI::Windows::UI::Xaml::Controls::IBorder> border;
         insp.As(&uiEl);
         insp.As(&shape);
         insp.As(&panel);
+        insp.As(&border);
 
         // Snapshot original values once for clean Restore/Normal
         ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> origBrush;
@@ -430,6 +433,10 @@ private:
                     if (shape) {
                         if (SUCCEEDED(shape->get_Fill(&t.origBrush))) {
                             t.hasShapeFill = true;
+                        }
+                    } else if (border) {
+                        if (SUCCEEDED(border->get_Background(&t.origBrush))) {
+                            t.hasBorderBg = true;
                         }
                     } else if (panel) {
                         if (SUCCEEDED(panel->get_Background(&t.origBrush))) {
@@ -447,6 +454,7 @@ private:
         if (restore) {
             if (uiEl) uiEl->put_Opacity(origOpacity);
             if (shape && origBrush) shape->put_Fill(origBrush.Get());
+            else if (border && origBrush) border->put_Background(origBrush.Get());
             else if (panel && origBrush) panel->put_Background(origBrush.Get());
             return;
         }
@@ -461,31 +469,34 @@ private:
             return;
         }
 
-        // BackgroundFill
+        auto applyBrush = [&](ABI::Windows::UI::Xaml::Media::IBrush* brush) {
+            if (shape) shape->put_Fill(brush);
+            else if (border) border->put_Background(brush);
+            else if (panel) panel->put_Background(brush);
+        };
+
+        // BackgroundFill / AcrylicBorder / AcrylicOverlay / BackgroundBorder
         if (st.mode == 1) {
             // Clear: fully transparent fill & opacity
             ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> clearBrush;
             if (SUCCEEDED(CreateSolidBrush(0, 0, 0, 0, &clearBrush)) && clearBrush) {
-                if (shape) shape->put_Fill(clearBrush.Get());
-                else if (panel) panel->put_Background(clearBrush.Get());
+                applyBrush(clearBrush.Get());
             }
             if (uiEl) uiEl->put_Opacity(0.0);
         } else if (st.mode == 2 || st.mode == 3) {
-            // Blur / Acrylic: semi-transparent XAML tint so Shell_TrayWnd backdrop shows through
-            BYTE a = st.a > 185 ? 185 : st.a;
+            // Blur / Acrylic: semi-transparent XAML tint so Shell_TrayWnd backdrop shines through
+            BYTE a = st.mode == 2 ? (st.a > 120 ? 120 : st.a) : (st.a > 185 ? 185 : st.a);
             if (a < 10) a = 10;
             ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> tintBrush;
             if (SUCCEEDED(CreateSolidBrush(a, st.r, st.g, st.b, &tintBrush)) && tintBrush) {
-                if (shape) shape->put_Fill(tintBrush.Get());
-                else if (panel) panel->put_Background(tintBrush.Get());
+                applyBrush(tintBrush.Get());
             }
             if (uiEl) uiEl->put_Opacity(1.0);
         } else if (st.mode == 4) {
             // Opaque
             ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> solidBrush;
             if (SUCCEEDED(CreateSolidBrush(255, st.r, st.g, st.b, &solidBrush)) && solidBrush) {
-                if (shape) shape->put_Fill(solidBrush.Get());
-                else if (panel) panel->put_Background(solidBrush.Get());
+                applyBrush(solidBrush.Get());
             }
             if (uiEl) uiEl->put_Opacity(1.0);
         }

@@ -42,8 +42,6 @@ class LiquidGlassPanel(QWidget):
         self._hovered = False
         self._rgb_phase = 0.0
         self._dynamic_glow: QColor | None = None
-        self._bg_pixmap: QPixmap | None = None
-        self._bg_path: str = ""
         self._glass_dock_bar: bool = False
 
         self._rgb_timer = QTimer(self)
@@ -83,19 +81,6 @@ class LiquidGlassPanel(QWidget):
             self._pure_oled = pure_oled
         if glass_dock_bar is not None:
             self._glass_dock_bar = glass_dock_bar
-        self.update()
-
-    def set_background_image(self, path: str | None) -> None:
-        """Sets an optional scenic wallpaper image rendered beneath a translucent glass scrim."""
-        p_str = path or ""
-        if p_str == self._bg_path:
-            return
-        self._bg_path = p_str
-        if p_str:
-            pm = QPixmap(p_str)
-            self._bg_pixmap = pm if not pm.isNull() else None
-        else:
-            self._bg_pixmap = None
         self.update()
 
     def set_dynamic_glow(self, hex_color: str | None) -> None:
@@ -182,25 +167,6 @@ class LiquidGlassPanel(QWidget):
         # Inner subtle lighting layers
         painter.save()
         painter.setClipPath(path)
-
-        # Optional scenic mountain background behind Settings Hub (frosted scrim keeps text crisp)
-        if self._bg_pixmap is not None and not self._bg_pixmap.isNull():
-            scaled = self._bg_pixmap.scaled(
-                self.size(),
-                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-            sx = max(0, (scaled.width() - self.width()) // 2)
-            sy = max(0, (scaled.height() - self.height()) // 2)
-            painter.save()
-            painter.setOpacity(0.36 if not t.is_light else 0.42)
-            painter.drawPixmap(0, 0, scaled, sx, sy, self.width(), self.height())
-            painter.restore()
-            # Rich dark frosted veil so UI cards pop crisply over the landscape
-            scrim = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-            scrim.setColorAt(0.0, QColor(*t.base_rgb, 178))
-            scrim.setColorAt(1.0, QColor(*t.secondary_rgb, 212))
-            painter.fillRect(rect, scrim)
 
         # Optional Dot-Matrix texture (DOT MATRIX theme)
         if t.notch_bar_style == "dot_matrix":
@@ -302,19 +268,48 @@ class LiquidGlassPanel(QWidget):
 def build_pill_stylesheet(theme_id: str) -> str:
     t = get_theme(theme_id)
     txt = t.text_primary
-    sub = "#858D9E" if not t.is_light else "#4B5563"
+    sub = t.text_secondary
     acc = t.accent_hex
-    chip = "rgba(255,255,255,14)" if not t.is_light else "rgba(0,0,0,12)"
-    hover = "rgba(255,255,255,26)" if not t.is_light else "rgba(0,0,0,22)"
-    border = "rgba(255,255,255,22)" if not t.is_light else "rgba(0,0,0,24)"
+    if t.is_light:
+        chip = "rgba(0,0,0,14)"
+        hover = "rgba(0,0,0,24)"
+        border = "rgba(0,0,0,34)"
+        input_bg = "rgba(0,0,0,10)"
+        groove = "rgba(0,0,0,38)"
+        sub_page = t.accent_hex
+        handle = t.text_primary
+        accent_bg = t.text_primary
+        accent_fg = "#FFFFFF"
+        scroll_h = "rgba(0,0,0,58)"
+    else:
+        chip = "rgba(255,255,255,14)"
+        hover = "rgba(255,255,255,26)"
+        border = "rgba(255,255,255,22)"
+        input_bg = "rgba(255,255,255,12)"
+        groove = "rgba(255,255,255,42)"
+        sub_page = "#F2F4F8"
+        handle = "#FFFFFF"
+        accent_bg = "#F2F4F8"
+        accent_fg = "#090B10"
+        scroll_h = "rgba(255,255,255,42)"
+    font_fam = f'"{t.font_family}", "Segoe UI Variable Text", "Segoe UI"' if t.font_family else '"Segoe UI Variable Text", "Segoe UI"'
 
     return f"""
         QLabel {{
             color: {txt};
             background: transparent;
-            font-family: "Segoe UI Variable Text", "Segoe UI";
+            font-family: {font_fam};
         }}
         QLabel[role="muted"] {{
+            color: {sub};
+        }}
+        QLabel[role="row_title"] {{
+            color: {txt};
+        }}
+        QLabel[role="header"] {{
+            color: {txt};
+        }}
+        QLabel[role="kicker"] {{
             color: {sub};
         }}
         QLabel[role="accent"] {{
@@ -328,33 +323,33 @@ def build_pill_stylesheet(theme_id: str) -> str:
             border: 1px solid {border};
             border-radius: 10px;
             padding: 6px 12px;
-            font-family: "Segoe UI Variable Text", "Segoe UI";
+            font-family: {font_fam};
             font-size: 11.5px;
             font-weight: 600;
         }}
         QPushButton:hover {{
             background: {hover};
-            border: 1px solid rgba(255,255,255,48);
+            border: 1px solid {border};
         }}
         QPushButton[accent="true"] {{
-            background: #F2F4F8;
-            color: #090B10;
+            background: {accent_bg};
+            color: {accent_fg};
             border: none;
         }}
         QPushButton[accent="true"]:hover {{
-            background: #FFFFFF;
+            background: {accent_bg};
         }}
         QSlider::groove:horizontal {{
             height: 3px;
             border-radius: 1px;
-            background: rgba(255,255,255,42);
+            background: {groove};
         }}
         QSlider::sub-page:horizontal {{
-            background: #F2F4F8;
+            background: {sub_page};
             border-radius: 1px;
         }}
         QSlider::handle:horizontal {{
-            background: #FFFFFF;
+            background: {handle};
             width: 12px;
             height: 12px;
             margin: -5px 0;
@@ -362,16 +357,16 @@ def build_pill_stylesheet(theme_id: str) -> str:
         }}
         QLineEdit, QTextEdit {{
             color: {txt};
-            background: rgba(255,255,255,12);
+            background: {input_bg};
             border: 1px solid {border};
             border-radius: 10px;
             padding: 7px 12px;
             selection-background-color: {acc};
-            font-family: "Segoe UI Variable Text", "Segoe UI";
+            font-family: {font_fam};
             font-size: 12px;
         }}
         QLineEdit:focus, QTextEdit:focus {{
-            border: 1px solid rgba(255,255,255,70);
+            border: 1px solid {acc};
         }}
         QScrollArea {{
             background: transparent;
@@ -383,7 +378,7 @@ def build_pill_stylesheet(theme_id: str) -> str:
             margin: 2px;
         }}
         QScrollBar::handle:vertical {{
-            background: rgba(255,255,255,42);
+            background: {scroll_h};
             border-radius: 2px;
             min-height: 24px;
         }}

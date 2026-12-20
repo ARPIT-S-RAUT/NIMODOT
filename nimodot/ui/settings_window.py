@@ -51,6 +51,10 @@ class _ThemePresetCard(QPushButton):
         self._active = active
         self.update()
 
+    def set_light_mode(self, is_light: bool) -> None:
+        self._is_light = is_light
+        self.update()
+
     def paintEvent(self, _e) -> None:
         from PySide6.QtCore import QPointF, QRectF
         from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
@@ -131,12 +135,17 @@ class SidebarNavButton(QPushButton):
         self._label = label
         self._active = False
         self._hovered = False
+        self._is_light = False
         self.setFixedHeight(36)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet("border: none; background: transparent;")
 
     def set_active(self, active: bool) -> None:
         self._active = active
+        self.update()
+
+    def set_light_mode(self, is_light: bool) -> None:
+        self._is_light = is_light
         self.update()
 
     def enterEvent(self, e) -> None:
@@ -158,15 +167,20 @@ class SidebarNavButton(QPushButton):
         r = QRectF(self.rect()).adjusted(0, 1, 0, -1)
 
         if self._active:
-            p.setBrush(QColor(255, 255, 255, 24))
-            p.setPen(QPen(QColor(255, 255, 255, 32), 1.0))
+            p.setBrush(QColor(0, 0, 0, 22) if self._is_light else QColor(255, 255, 255, 24))
+            p.setPen(QPen(QColor(0, 0, 0, 32) if self._is_light else QColor(255, 255, 255, 32), 1.0))
             p.drawRoundedRect(r, 10, 10)
         elif self._hovered:
-            p.setBrush(QColor(255, 255, 255, 12))
+            p.setBrush(QColor(0, 0, 0, 10) if self._is_light else QColor(255, 255, 255, 12))
             p.setPen(Qt.PenStyle.NoPen)
             p.drawRoundedRect(r, 10, 10)
 
-        col = QColor("#FFFFFF") if self._active else QColor("#98A0B2" if not self._hovered else "#E5E7EB")
+        if self._is_light:
+            col = QColor("#0F172A") if self._active else QColor("#475569" if not self._hovered else "#1E293B")
+            dot_col = QColor("#0F172A")
+        else:
+            col = QColor("#FFFFFF") if self._active else QColor("#98A0B2" if not self._hovered else "#E5E7EB")
+            dot_col = QColor("#FFFFFF")
         draw_vector_icon(p, self._icon_name, QRectF(r.left() + 10, r.center().y() - 8, 16, 16), col, stroke=1.55)
 
         p.setPen(col)
@@ -175,7 +189,7 @@ class SidebarNavButton(QPushButton):
 
         if self._active:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#FFFFFF"))
+            p.setBrush(dot_col)
             p.drawEllipse(QPointF(r.right() - 12, r.center().y()), 2.2, 2.2)
 
 
@@ -291,6 +305,7 @@ class SettingsWindow(QWidget):
 
         # ── Left Sidebar ──
         sidebar = QFrame()
+        self.sidebar = sidebar
         sidebar.setObjectName("NimoSidebar")
         sidebar.setFixedWidth(220)
         sidebar.setStyleSheet(
@@ -305,14 +320,14 @@ class SettingsWindow(QWidget):
         brand.setSpacing(8)
         self.brand_nimo = NimoBotWidget(size=32)
         brand.addWidget(self.brand_nimo)
-        lbl_b = QLabel("NIMODOT")
-        lbl_b.setFont(QFont("Segoe UI Variable Display", 12, QFont.Weight.Bold))
-        lbl_b.setStyleSheet("color: #FFFFFF; background: transparent;")
-        lbl_v = QLabel(__version__)
-        lbl_v.setFont(QFont("Segoe UI Variable Text", 8))
-        lbl_v.setStyleSheet("color: #7A8294; background: transparent;")
-        brand.addWidget(lbl_b)
-        brand.addWidget(lbl_v)
+        self.lbl_brand = QLabel("NIMODOT")
+        self.lbl_brand.setFont(QFont("Segoe UI Variable Display", 12, QFont.Weight.Bold))
+        self.lbl_brand.setProperty("role", "header")
+        self.lbl_ver = QLabel(__version__)
+        self.lbl_ver.setFont(QFont("Segoe UI Variable Text", 8))
+        self.lbl_ver.setProperty("role", "muted")
+        brand.addWidget(self.lbl_brand)
+        brand.addWidget(self.lbl_ver)
         brand.addStretch(1)
         sb.addLayout(brand)
         sb.addSpacing(8)
@@ -321,10 +336,6 @@ class SettingsWindow(QWidget):
         self.search_box = QLineEdit()
         self.search_box.setPlaceholderText("Search settings")
         self.search_box.setFixedHeight(34)
-        self.search_box.setStyleSheet(
-            "background: rgba(255,255,255,10); border: 1px solid rgba(255,255,255,18); "
-            "border-radius: 17px; padding: 0 12px; color: #E5E7EB; font-size: 11.5px;"
-        )
         sb.addWidget(self.search_box)
         sb.addSpacing(8)
 
@@ -401,10 +412,10 @@ class SettingsWindow(QWidget):
         col.setSpacing(2)
         k = QLabel(kicker.upper())
         k.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
-        k.setStyleSheet("color: #7A8294; letter-spacing: 1px;")
+        k.setProperty("role", "kicker")
         t = QLabel(title)
         t.setFont(QFont("Segoe UI Variable Display", 19, QFont.Weight.Bold))
-        t.setStyleSheet("color: #F5F7FC;")
+        t.setProperty("role", "header")
         col.addWidget(k)
         col.addWidget(t)
         return col
@@ -414,14 +425,14 @@ class SettingsWindow(QWidget):
         lbl = QLabel(title)
         lbl.setFixedWidth(160)
         lbl.setFont(QFont("Segoe UI Variable Text", 10, QFont.Weight.DemiBold))
-        lbl.setStyleSheet("color: #E5E7EB;")
+        lbl.setProperty("role", "row_title")
         sl = QSlider(Qt.Orientation.Horizontal)
         sl.setRange(lo, hi)
         val = QLabel(f"{hi}{suffix}")
         val.setFixedWidth(48)
         val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         val.setFont(QFont("Segoe UI Variable Text", 9))
-        val.setStyleSheet("color: #9CA3AF;")
+        val.setProperty("role", "muted")
         sl.valueChanged.connect(cb)
         row.addWidget(lbl)
         row.addWidget(sl, 1)
@@ -461,20 +472,6 @@ class SettingsWindow(QWidget):
         self.seg_notch_size.setFixedWidth(220)
         self.seg_notch_size.changed.connect(self._on_notch_size_changed)
         lay.addWidget(SettingRow("Expanded notch size", "Strict centered width cap (long song titles auto-elide)", self.seg_notch_size))
-
-        self.seg_bg = SegmentedControl(
-            [
-                ("auto", "Auto"),
-                ("none", "None"),
-                ("dusk_peaks.png", "Dusk"),
-                ("crimson_ridge.jpg", "Crimson"),
-                ("pastel_horizon.jpg", "Pastel"),
-            ],
-            active="auto",
-        )
-        self.seg_bg.setFixedWidth(275)
-        self.seg_bg.changed.connect(self._on_bg_changed)
-        lay.addWidget(SettingRow("Settings backdrop", "Ambient scenic mountain wallpaper behind Settings Hub", self.seg_bg))
 
         r_op, self.sl_opacity, self.val_opacity = self._slider_row("Glass opacity", 35, 98, "%", self._on_opacity_changed)
         lay.addLayout(r_op)
@@ -886,7 +883,6 @@ class SettingsWindow(QWidget):
 
         self.seg_shape.set_active(s.island_style)
         self.seg_notch_size.set_active(s.notch_size)
-        self.seg_bg.set_active(s.settings_background)
         self.sl_opacity.setValue(int(s.glass_opacity * 100))
         self.val_opacity.setText(f"{int(s.glass_opacity * 100)}%")
         self.sw_sheen.setChecked(s.enable_cursor_sheen)
@@ -950,30 +946,27 @@ class SettingsWindow(QWidget):
         self._apply_theme(s)
         self._loading = False
 
-    def _resolve_bg_path(self, s: AppSettings) -> str | None:
-        import sys
-        from pathlib import Path
-
-        choice = s.settings_background or "auto"
-        if choice == "none":
-            return None
-        fname = get_theme(s.theme).background_image if choice == "auto" else choice
-        if not fname:
-            return None
-        roots = []
-        if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
-            roots.append(Path(sys._MEIPASS) / "assets" / "backgrounds")
-        roots.append(Path(__file__).resolve().parent.parent.parent / "assets" / "backgrounds")
-        for r in roots:
-            p = r / fname
-            if p.exists():
-                return str(p)
-        return None
-
     def _apply_theme(self, s: AppSettings) -> None:
+        t = get_theme(s.theme)
         self.setStyleSheet(build_pill_stylesheet(s.theme))
         self.glass.apply_style(theme_id=s.theme, opacity=0.96, pure_oled=(s.theme == "obsidian"))
-        self.glass.set_background_image(self._resolve_bg_path(s))
+        if hasattr(self, "sidebar"):
+            if t.is_light:
+                self.sidebar.setStyleSheet(
+                    "QFrame#NimoSidebar { background: rgba(0,0,0,12); border-top-left-radius: 22px; "
+                    "border-bottom-left-radius: 22px; border-right: 1px solid rgba(0,0,0,28); }"
+                )
+            else:
+                self.sidebar.setStyleSheet(
+                    "QFrame#NimoSidebar { background: rgba(14,15,19,240); border-top-left-radius: 22px; "
+                    "border-bottom-left-radius: 22px; border-right: 1px solid rgba(255,255,255,16); }"
+                )
+        for nav in self.nav_buttons:
+            nav.set_light_mode(t.is_light)
+        for seg in self.findChildren(SegmentedControl):
+            seg.set_light_mode(t.is_light)
+        for sw in self.findChildren(ToggleSwitch):
+            sw.set_light_mode(t.is_light)
         self.preview_banner.sync_settings(s)
         if hasattr(self, "_design_cards"):
             for tid, card in self._design_cards.items():
@@ -1005,12 +998,6 @@ class SettingsWindow(QWidget):
         if self._loading:
             return
         self._settings.notch_size = size  # type: ignore[assignment]
-        self._commit()
-
-    def _on_bg_changed(self, bg: str) -> None:
-        if self._loading:
-            return
-        self._settings.settings_background = bg
         self._commit()
 
     def _pick_mood(self, mood: str) -> None:

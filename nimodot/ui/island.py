@@ -121,6 +121,12 @@ class PageDotsBar(QWidget):
         self._active = 0
         self.setFixedHeight(8)
 
+        self._dots_light = False
+
+    def set_light_mode(self, is_light: bool) -> None:
+        self._dots_light = is_light
+        self.update()
+
     def set_active(self, idx: int) -> None:
         self._active = idx
         self.update()
@@ -133,10 +139,11 @@ class PageDotsBar(QWidget):
         total_w = (self._count - 1) * gap
         sx = (self.width() - total_w) / 2.0
         cy = self.height() / 2.0
+        base = (15, 23, 42) if self._dots_light else (255, 255, 255)
         for i in range(self._count):
             active = i == self._active
             r = 2.6 if active else 1.8
-            p.setBrush(QColor(255, 255, 255, 235 if active else 75))
+            p.setBrush(QColor(*base, 235 if active else 75))
             p.drawEllipse(QPointF(sx + i * gap, cy), r, r)
 
 VIZ_THEMES = ("bars", "wave", "mirror", "dots", "orbit")
@@ -313,6 +320,11 @@ class SeekBarVisual(QWidget):
         self.setFixedHeight(14)
         self._progress = 0.0
         self._color = QColor("#F4F6FA")
+        self._is_light = False
+
+    def set_light_mode(self, is_light: bool) -> None:
+        self._is_light = is_light
+        self.update()
 
     def set_progress(self, pos_s: float, dur_s: float, color_hex: str = "") -> None:
         self._progress = max(0.0, min(1.0, pos_s / dur_s)) if dur_s > 0 else 0.0
@@ -329,14 +341,16 @@ class SeekBarVisual(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         w, h = float(self.width()), float(self.height())
         cy = h / 2.0
-        p.setPen(QPen(QColor(255, 255, 255, 48), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        track_col = QColor(0, 0, 0, 42) if self._is_light else QColor(255, 255, 255, 48)
+        thumb_col = QColor("#0F172A") if self._is_light else QColor("#FFFFFF")
+        p.setPen(QPen(track_col, 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawLine(QPointF(2, cy), QPointF(w - 2, cy))
         px = 2 + (w - 4) * self._progress
         if self._progress > 0.005:
             p.setPen(QPen(self._color, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             p.drawLine(QPointF(2, cy), QPointF(px, cy))
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#FFFFFF"))
+        p.setBrush(thumb_col)
         p.drawRoundedRect(QRectF(px - 1.2, cy - 5.5, 2.4, 11.0), 1.2, 1.2)
 
 
@@ -526,16 +540,17 @@ class IslandContentWidget(QWidget):
         self.nimo_exp.petted.connect(self._on_pet)
         strip.addWidget(self.nimo_exp)
 
-        btn_cfg = VectorIconButton("settings", size=28, icon_size=15, color="#D5DAE3", fill_bg="rgba(255,255,255,14)", radius=14)
-        btn_cfg.setToolTip("Settings")
-        btn_cfg.clicked.connect(self.open_settings_requested.emit)
-        strip.addWidget(btn_cfg)
+        self.btn_cfg = VectorIconButton("settings", size=28, icon_size=15, color="#D5DAE3", fill_bg="rgba(255,255,255,14)", radius=14)
+        self.btn_cfg.setToolTip("Settings")
+        self.btn_cfg.clicked.connect(self.open_settings_requested.emit)
+        strip.addWidget(self.btn_cfg)
 
+        self.btn_up = None
         if not self.is_preview:
-            btn_up = VectorIconButton("chevron_up", size=26, icon_size=14, color="#D5DAE3")
-            btn_up.setToolTip("Collapse")
-            btn_up.clicked.connect(self.collapse_requested.emit)
-            strip.addWidget(btn_up)
+            self.btn_up = VectorIconButton("chevron_up", size=26, icon_size=14, color="#D5DAE3")
+            self.btn_up.setToolTip("Collapse")
+            self.btn_up.clicked.connect(self.collapse_requested.emit)
+            strip.addWidget(self.btn_up)
 
         col.addLayout(strip)
 
@@ -610,14 +625,15 @@ class IslandContentWidget(QWidget):
 
         ctrl = QHBoxLayout()
         ctrl.setSpacing(6)
-        b_prev = VectorIconButton("prev", size=30, icon_size=14, color="#FFFFFF")
-        b_prev.clicked.connect(self.media.prev_track)
+        self.b_prev = VectorIconButton("prev", size=30, icon_size=14, color="#FFFFFF")
+        self.b_prev.clicked.connect(self.media.prev_track)
+        ctrl.addWidget(self.b_prev)
         self.b_play = VectorIconButton("play", size=44, icon_size=19, color="#0B0D12", fill_bg="#F2F4F8", hover_bg="#FFFFFF", radius=22)
         self.b_play.clicked.connect(self.media.toggle_play_pause)
-        b_next = VectorIconButton("next", size=30, icon_size=14, color="#FFFFFF")
-        b_next.clicked.connect(self.media.next_track)
-        for b in (b_prev, self.b_play, b_next):
-            ctrl.addWidget(b)
+        ctrl.addWidget(self.b_play)
+        self.b_next = VectorIconButton("next", size=30, icon_size=14, color="#FFFFFF")
+        self.b_next.clicked.connect(self.media.next_track)
+        ctrl.addWidget(self.b_next)
         row.addLayout(ctrl)
         col.addLayout(row)
 
@@ -631,14 +647,14 @@ class IslandContentWidget(QWidget):
         self.b_mute = VectorIconButton("volume", size=20, icon_size=13, color="#B0B7C5")
         self.b_mute.clicked.connect(self.monitor.toggle_mute)
         bot.addWidget(self.b_mute)
-        b_vd = VectorIconButton("minus", size=18, icon_size=11, color="#B0B7C5")
-        b_vd.clicked.connect(lambda: self.monitor.step_volume(-4))
-        bot.addWidget(b_vd)
+        self.b_vd = VectorIconButton("minus", size=18, icon_size=11, color="#B0B7C5")
+        self.b_vd.clicked.connect(lambda: self.monitor.step_volume(-4))
+        bot.addWidget(self.b_vd)
         self.vol_lbl = QLabel("58%"); self.vol_lbl.setProperty("role", "muted"); self.vol_lbl.setFont(QFont("Segoe UI Variable Text", 8))
         bot.addWidget(self.vol_lbl)
-        b_vu = VectorIconButton("plus", size=18, icon_size=11, color="#B0B7C5")
-        b_vu.clicked.connect(lambda: self.monitor.step_volume(4))
-        bot.addWidget(b_vu)
+        self.b_vu = VectorIconButton("plus", size=18, icon_size=11, color="#B0B7C5")
+        self.b_vu.clicked.connect(lambda: self.monitor.step_volume(4))
+        bot.addWidget(self.b_vu)
         bot.addStretch(1)
 
         # Quick visualizer theme cycle pill right inside Media tab!
@@ -1139,6 +1155,24 @@ class IslandContentWidget(QWidget):
     def apply_settings(self, s: AppSettings) -> None:
         self._settings = s
         self.setStyleSheet(build_pill_stylesheet(s.theme))
+        th = get_theme(s.theme)
+        icon_fg = th.text_primary
+        sub_fg = th.text_secondary
+        chip_bg = "rgba(0,0,0,18)" if th.is_light else "rgba(255,255,255,14)"
+        for btn in self.tab_buttons:
+            btn.set_colors(icon_fg)
+        for btn in (self.b_prev, self.b_next):
+            btn.set_colors(icon_fg)
+        for btn in (self.b_mute, self.b_vd, self.b_vu):
+            btn.set_colors(sub_fg)
+        self.btn_cfg.set_colors(icon_fg, fill_bg=chip_bg)
+        if self.btn_up is not None:
+            self.btn_up.set_colors(icon_fg)
+        self.seek_bar.set_light_mode(th.is_light)
+        if hasattr(self, "page_dots"):
+            self.page_dots.set_light_mode(th.is_light)
+        for btn in self.findChildren(ToggleSwitch):
+            btn.set_light_mode(th.is_light)
         self.glass.apply_style(
             theme_id=s.theme,
             opacity=s.glass_opacity,
@@ -1202,8 +1236,14 @@ class IslandContentWidget(QWidget):
 
         glow_hex = m.cover_color if (m.has_session and m.cover_color and self._settings.media_cover_glow) else ""
         self.glass.set_dynamic_glow(glow_hex if m.is_playing else (glow_hex if m.has_session else None))
-        play_accent = glow_hex or get_theme(self._settings.theme).accent_hex
-        self.b_play.set_colors("#090B10", fill_bg=play_accent if m.has_session else "#F2F4F8", hover_bg="#FFFFFF")
+        th_m = get_theme(self._settings.theme)
+        play_accent = glow_hex or th_m.accent_hex
+        if m.has_session:
+            self.b_play.set_colors("#090B10", fill_bg=play_accent, hover_bg="#FFFFFF")
+        elif th_m.is_light:
+            self.b_play.set_colors("#FFFFFF", fill_bg=th_m.text_primary, hover_bg=th_m.accent_hex)
+        else:
+            self.b_play.set_colors("#090B10", fill_bg="#F2F4F8", hover_bg="#FFFFFF")
         self.exp_cover.set_cover(m.thumbnail_path, glow_hex)
         self.compact_cover.set_cover(m.thumbnail_path, glow_hex)
         self.compact_cover.setVisible(bool(m.has_session and m.thumbnail_path))

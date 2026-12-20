@@ -500,6 +500,7 @@ class ToggleSwitch(QWidget):
         self._checked = checked
         self._pos = 1.0 if checked else 0.0
         self._accent_on = QColor(accent_on)
+        self._is_light = False
         self._anim = QPropertyAnimation(self, b"knobPos", self)
         self._anim.setDuration(180)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -532,6 +533,10 @@ class ToggleSwitch(QWidget):
         self._accent_on = QColor(color_hex)
         self.update()
 
+    def set_light_mode(self, is_light: bool) -> None:
+        self._is_light = is_light
+        self.update()
+
     def mousePressEvent(self, e) -> None:
         if e.button() == Qt.MouseButton.LeftButton:
             self.setChecked(not self._checked, animate=True)
@@ -546,35 +551,43 @@ class ToggleSwitch(QWidget):
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         r = rect.height() / 2.0
 
-        # Track interpolation
-        off_col = QColor(34, 36, 44)
-        on_col = self._accent_on
-        t = self._pos
+        # Track interpolation (high contrast in both light & dark themes)
+        if self._is_light:
+            off_col = QColor(180, 186, 198)
+            on_col = QColor("#111827")
+            t = self._pos
+            border_col = QColor(0, 0, 0, 55)
+            knob_col = QColor(255, 255, 255)
+        else:
+            off_col = QColor(34, 36, 44)
+            on_col = self._accent_on
+            t = self._pos
+            border_col = QColor(255, 255, 255, int(36 + 80 * t))
+            knob_col = QColor(
+                int(215 + (14 - 215) * t),
+                int(220 + (16 - 220) * t),
+                int(230 + (22 - 230) * t),
+            )
         track = QColor(
             int(off_col.red() + (on_col.red() - off_col.red()) * t),
             int(off_col.green() + (on_col.green() - off_col.green()) * t),
             int(off_col.blue() + (on_col.blue() - off_col.blue()) * t),
         )
         p.setBrush(track)
-        p.setPen(QPen(QColor(255, 255, 255, int(36 + 80 * t)), 1.0))
+        p.setPen(QPen(border_col, 1.0))
         p.drawRoundedRect(rect, r, r)
 
         # Circular sliding thumb
         pad = 3.0
         diam = rect.height() - pad * 2
         x = rect.left() + pad + t * (rect.width() - pad * 2 - diam)
-        knob_col = QColor(
-            int(215 + (14 - 215) * t),
-            int(220 + (16 - 220) * t),
-            int(230 + (22 - 230) * t),
-        )
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(knob_col)
         p.drawEllipse(QRectF(x, rect.top() + pad, diam, diam))
 
 
 class SegmentedControl(QWidget):
-    """Crisp OLED segmented pill selector (e.g. Island | Notch, Fluid | Balanced)."""
+    """Crisp OLED / light-adaptive segmented pill selector."""
 
     changed = Signal(str)
 
@@ -584,9 +597,14 @@ class SegmentedControl(QWidget):
         self._active = active or (options[0][0] if options else "")
         self._pill_rect = QRectF()
         self._hover_idx = -1
+        self._is_light = False
         self.setFixedHeight(32)
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def set_light_mode(self, is_light: bool) -> None:
+        self._is_light = is_light
+        self.update()
 
     def set_active(self, key: str) -> None:
         self._active = key
@@ -620,8 +638,12 @@ class SegmentedControl(QWidget):
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         r = rect.height() / 2.0
 
-        p.setBrush(QColor(22, 24, 30, 230))
-        p.setPen(QPen(QColor(255, 255, 255, 28), 1.0))
+        if self._is_light:
+            p.setBrush(QColor(0, 0, 0, 20))
+            p.setPen(QPen(QColor(0, 0, 0, 42), 1.0))
+        else:
+            p.setBrush(QColor(22, 24, 30, 230))
+            p.setPen(QPen(QColor(255, 255, 255, 28), 1.0))
         p.drawRoundedRect(rect, r, r)
 
         n = max(1, len(self._options))
@@ -632,20 +654,20 @@ class SegmentedControl(QWidget):
             sr = QRectF(rect.left() + 2.0 + i * seg_w, rect.top() + 2.0, seg_w, rect.height() - 4.0)
             if key == self._active:
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor("#F2F4F8"))
+                p.setBrush(QColor("#111827") if self._is_light else QColor("#F2F4F8"))
                 p.drawRoundedRect(sr, sr.height() / 2.0, sr.height() / 2.0)
-                p.setPen(QColor("#0B0D12"))
+                p.setPen(QColor("#FFFFFF") if self._is_light else QColor("#0B0D12"))
             else:
                 if i == self._hover_idx:
                     p.setPen(Qt.PenStyle.NoPen)
-                    p.setBrush(QColor(255, 255, 255, 18))
+                    p.setBrush(QColor(0, 0, 0, 18) if self._is_light else QColor(255, 255, 255, 18))
                     p.drawRoundedRect(sr, sr.height() / 2.0, sr.height() / 2.0)
-                p.setPen(QColor("#A3AAB8"))
+                p.setPen(QColor("#334155") if self._is_light else QColor("#A3AAB8"))
             p.drawText(sr, Qt.AlignmentFlag.AlignCenter, label)
 
 
 class SettingRow(QWidget):
-    """Clean horizontal OLED setting row with title, subtle caption, and right control."""
+    """Clean horizontal theme-adaptive setting row with title, subtle caption, and right control."""
 
     def __init__(self, title: str, subtitle: str, control: QWidget, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -658,13 +680,13 @@ class SettingRow(QWidget):
         txt = QVBoxLayout()
         txt.setSpacing(1)
         t = QLabel(title)
+        t.setProperty("role", "row_title")
         t.setFont(QFont("Segoe UI Variable Text", 10, QFont.Weight.DemiBold))
-        t.setStyleSheet("color: #F3F5F9; background: transparent;")
         txt.addWidget(t)
         if subtitle:
             s = QLabel(subtitle)
+            s.setProperty("role", "muted")
             s.setFont(QFont("Segoe UI Variable Text", 8))
-            s.setStyleSheet("color: #858D9E; background: transparent;")
             txt.addWidget(s)
         row.addLayout(txt, 1)
         row.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
