@@ -115,12 +115,12 @@ jobs:
             3. Hover or click the top **Dynamic Island** pill to expand it, drag desktop widgets anywhere, or double-click the **Nimo** tray icon for **Settings**
 
             ### Highlights
-            - **Expanded Notch Fix + Makeover** — fixed off-center stretching on long YouTube/media titles (`ElidedLabel` + `OutCubic` flush `y=0` anchoring), added **4 notch styles** (`Notch`, `Pill`, `Glass`, `Slim`), **3 sizes** (`Compact`, `Standard`, `Wide`), **mouse-wheel tab switching**, **pagination dots**, and `Esc` collapse
-            - **15 Themes + Scenic Hub Backdrops** — added **Dusk Peaks**, **Crimson Ridge**, **Pastel Horizon** (bundled landscapes behind Settings Hub), **Venu Sapphire**, and **Notchify OLED**
-            - **New Notch Tabs & Privacy Dots** — **Quick Controls** (volume slider, Wi-Fi/Bluetooth/Night Light/Mute/Display, quick app tiles), **Clipboard History** (pin/copy/clear), and live **green camera / orange mic privacy dots**
-            - **Nimo Bot Upgrades** — bounces with floating `♪` notes while music plays, and equips glowing **over-ear headphones + mini wireless gaming controller** in Game Mode
-            - **Start Menu, Control Center & Tray Overflow Styling** — extended `NimodotTaskbarTAP.dll` to hook `explorer.exe`, `StartMenuExperienceHost.exe`, `ShellExperienceHost.exe`, and `TopLevelWindowForOverflowXamlIsland` with independent toggles and **media cover-color syncing**
-            - **Live Wallpaper (`QVideoSink` + layered `Progman`)**, real GSMTC media sync, **5 visualizer themes**, **Capture** shortcuts, **Gaming FPS HUD**, **7 OLED widgets**, and **FastAPI + SQLite** backend
+            - **Shell Styling Polish (`NimodotTaskbarTAP.dll`)** — added `IBorder` (`BackgroundBorder`, `AcrylicBorder`, `AcrylicOverlay`) support for **Icon Tray Overflow** & **Start Menu**, retry handling for **Quick Settings**, and fixed **Blur**, **Opaque**, and **Normal** taskbar modes on Windows 11 `26300` (no more blackout!)
+            - **60 FPS Dynamic Island & Expanded Notch Makeover** — downward curtain reveal animation (zero DWM flicker), strict centered width cap with `ElidedLabel`, redesigned **Media** tab (70×70 cover art + glowing play button), **2×3 Capture/Apps grid**, **Clipboard History**, and live **mic/camera Privacy Dots**
+            - **Real Core Audio Volume + 16-Wallpaper 1-Click Strip** — native Windows `IAudioEndpointVolume` slider paired with a crisp horizontal strip of 16 bundled wallpapers (`SystemParametersInfoW`)
+            - **31 Themes & Full Light-Theme Contrast** — added all **16 visual Design presets** (4×4 card grid) with dark/light adaptive text, icons, sliders, toggles, sidebar chrome, and seek bar across every light preset (`Paper`, `BRUTALIST`, `Prism Glass`, `Material`, `HARDWARE`, `Frutiger Aero`, `Retro 98`, `POCKET`, `Frosted Light`); removed unused Settings backdrop selector
+            - **Nimo Bot (60 FPS)** — music bounce with floating `♪` notes + glowing **over-ear headphones & mini controller** in Game Mode
+            - **Live Wallpaper (`QVideoSink` + layered `Progman`)**, real GSMTC media sync with **5 visualizer themes**, **Gaming FPS HUD**, **7 OLED widgets**, and **FastAPI + SQLite** backend
 
             ### Integrity
             - **SHA-256:** `${{ steps.build.outputs.sha256 }}`

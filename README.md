@@ -1,9 +1,9 @@
 # NIMODOT
 
-> **Full-Stack Python Edition (`v0.7.0`)** — The previous C#/.NET 8 release (`v0.1.0`) is preserved on the [`v1-csharp`](https://github.com/ARPIT-S-RAUT/NIMODOT/tree/v1-csharp) branch and [`v0.1.0` Release](https://github.com/ARPIT-S-RAUT/NIMODOT/releases/tag/v0.1.0).  
-> **Download Windows EXE (`v0.7.0`):** [**Download NIMODOT-v0.7.0-win-x64.exe**](https://github.com/ARPIT-S-RAUT/NIMODOT/releases/download/v0.7.0/NIMODOT-v0.7.0-win-x64.exe) · [All Releases](https://github.com/ARPIT-S-RAUT/NIMODOT/releases)
+> **Full-Stack Python Edition (`v0.8.0`)** — The previous C#/.NET 8 release (`v0.1.0`) is preserved on the [`v1-csharp`](https://github.com/ARPIT-S-RAUT/NIMODOT/tree/v1-csharp) branch and [`v0.1.0` Release](https://github.com/ARPIT-S-RAUT/NIMODOT/releases/tag/v0.1.0).  
+> **Download Windows EXE (`v0.8.0`):** [**Download NIMODOT-v0.8.0-win-x64.exe**](https://github.com/ARPIT-S-RAUT/NIMODOT/releases/download/v0.8.0/NIMODOT-v0.8.0-win-x64.exe) · [All Releases](https://github.com/ARPIT-S-RAUT/NIMODOT/releases)
 
-An independent, free, native **Windows 10/11** desktop enhancement suite featuring a **Liquid Glass Dynamic Island** (**4 notch styles × 3 sizes**), **15 themes** including **Scenic Landscape** Settings backdrops, **Quick Controls**, **Clipboard History**, **live mic/camera Privacy Dots**, **TranslucentTB-style Taskbar, Start Menu, Control Center & Tray Overflow customizer** (`NimodotTaskbarTAP.dll`), **Lively-style live wallpaper engine** (`QVideoSink` + layered `Progman`), **real GSMTC media sync with cover-color glow & 5 visualizer themes**, **Gaming FPS HUD**, **expressive Nimo bot** (music bounce + gaming headphones/controller), **desktop widgets**, **SQLite persistence**, and a **local FastAPI REST + WebSocket API**.
+An independent, free, native **Windows 10/11** desktop enhancement suite featuring a **60 FPS Liquid Glass Dynamic Island** (**4 notch styles × 3 sizes**), **31 themes** (including **16 visual Design presets** with crisp dark/light adaptive contrast), **real Windows Core Audio Volume + 16-wallpaper 1-click strip**, **Clipboard History**, **live mic/camera Privacy Dots**, **TranslucentTB-style Taskbar, Start Menu, Control Center & Tray Overflow customizer** (`NimodotTaskbarTAP.dll` with `IBorder` support), **Lively-style live wallpaper engine**, **real GSMTC media sync with cover-color glow & 5 visualizer themes**, **Gaming FPS HUD**, **expressive Nimo bot**, **desktop widgets**, **SQLite persistence**, and a **local FastAPI REST + WebSocket API**.
 
 ## Tech Stack
 
@@ -39,10 +39,11 @@ nimodot/
     └── tray.py         # Vector system tray icon & menu
 ```
 
-## 15 Liquid Glass Themes
+## 31 Liquid Glass & Design Themes
 
+- **16 Design Presets (4×4 visual cards):** Classic, Instrument, Frosted Glass, NEON, Paper, Terminal, BRUTALIST, Aurora, Prism Glass, Material, Mica, DOT MATRIX, HARDWARE, Frutiger Aero, Retro 98, POCKET
 - **Classic:** Obsidian, Frosted Light, Aurora, Crimson, Emerald, Venu Sapphire, Notchify OLED
-- **Scenic (with Settings Hub backdrop):** Dusk Peaks, Crimson Ridge, Pastel Horizon
+- **Scenic:** Dusk Peaks, Crimson Ridge, Pastel Horizon
 - **Gaming & RGB:** Cyber Neon, Stealth RGB *(live chroma breathing rim)*, Valorant Pulse, Matrix Acid, Sunset Gold
 
 ## Run From Source
