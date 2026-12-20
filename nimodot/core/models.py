@@ -15,9 +15,15 @@ ThemeId = Literal[
     "valorant_pulse",
     "matrix_acid",
     "sunset_gold",
+    "dusk_peaks",
+    "crimson_ridge",
+    "pastel_horizon",
+    "venu_sapphire",
+    "notchify_oled",
 ]
 
-IslandStyle = Literal["floating_pill", "edge_notch"]
+IslandStyle = Literal["floating_pill", "edge_notch", "glass_dock", "compact_bar"]
+NotchSize = Literal["compact", "standard", "wide"]
 CompanionMood = Literal["auto", "happy", "focused", "gaming", "chill", "sleepy"]
 WidgetType = Literal["clock", "system_pulse", "media_deck", "quick_note", "gaming_fps", "focus_ring", "week_calendar"]
 VisualizerTheme = Literal["bars", "wave", "mirror", "dots", "orbit"]
@@ -56,10 +62,14 @@ class AppSettings(BaseModel):
     # Dynamic Island
     island_enabled: bool = True
     island_style: IslandStyle = "edge_notch"
+    notch_size: NotchSize = "standard"
     island_top_offset: int = Field(default=8, ge=0, le=60)
     island_auto_expand_hover: bool = True
     island_show_clock: bool = True
     island_show_visualizer: bool = True
+    island_show_privacy_dots: bool = True
+    island_show_shortcuts_hint: bool = True
+    settings_background: str = "auto"  # "auto", "none", or filename inside assets/backgrounds
     visualizer_theme: VisualizerTheme = "bars"
     island_show_fps_pill: bool = False
     media_cover_glow: bool = True
@@ -99,12 +109,15 @@ class AppSettings(BaseModel):
     # Desktop Widgets
     widgets_enabled: bool = True
 
-    # Native Windows Taskbar Styling (TranslucentTB-style)
+    # Native Windows Taskbar & Shell Styling (TranslucentTB-style)
     taskbar_style: TaskbarStyle = "clear"
     taskbar_opacity: float = Field(default=0.55, ge=0.0, le=1.0)
     taskbar_dynamic_maximized: bool = True
     taskbar_tint_from_theme: bool = True
     taskbar_match_media_color: bool = True
+    taskbar_style_start_menu: bool = True
+    taskbar_style_control_center: bool = True
+    taskbar_style_tray_overflow: bool = True
 
     # General / API
     launch_at_startup: bool = False
@@ -165,6 +178,8 @@ class SettingsPatch(BaseModel):
     enable_animations: bool | None = None
     island_enabled: bool | None = None
     island_style: IslandStyle | None = None
+    notch_size: NotchSize | None = None
+    settings_background: str | None = None
     island_top_offset: int | None = Field(default=None, ge=0, le=60)
     island_auto_expand_hover: bool | None = None
     island_show_clock: bool | None = None
@@ -184,3 +199,6 @@ class SettingsPatch(BaseModel):
     taskbar_dynamic_maximized: bool | None = None
     taskbar_tint_from_theme: bool | None = None
     taskbar_match_media_color: bool | None = None
+    taskbar_style_start_menu: bool | None = None
+    taskbar_style_control_center: bool | None = None
+    taskbar_style_tray_overflow: bool | None = None

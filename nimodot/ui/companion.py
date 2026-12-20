@@ -67,6 +67,7 @@ class NimoBotWidget(QWidget):
         self._gaze_y = 0.0
         self._particles: list[SparkParticle] = []
         self._z_cooldown = 0.0
+        self._note_cooldown = 0.0
         self.current_mood_label = "Ready"
 
         self._timer = QTimer(self)
@@ -213,13 +214,30 @@ class NimoBotWidget(QWidget):
                     )
                 )
 
+        # Floating music notes while jamming!
+        if mood == "music":
+            self._note_cooldown -= dt
+            if self._note_cooldown <= 0:
+                self._note_cooldown = 0.85
+                self._particles.append(
+                    SparkParticle(
+                        x=self.width() * random.uniform(0.22, 0.78),
+                        y=self.height() * 0.28,
+                        vx=random.uniform(-6, 8),
+                        vy=-random.uniform(18, 28),
+                        life=0.0,
+                        max_life=1.05,
+                        kind="note",
+                    )
+                )
+
         alive: list[SparkParticle] = []
         for p in self._particles:
             p.life += dt
             if p.life < p.max_life:
                 p.x += p.vx * dt
                 p.y += p.vy * dt
-                if p.kind != "z":
+                if p.kind not in ("z", "note"):
                     p.vy += 40 * dt
                 alive.append(p)
         self._particles = alive
@@ -272,10 +290,15 @@ class NimoBotWidget(QWidget):
         ink = QColor("#08090C")
         outline_w = max(1.0, s * 0.030)
 
-        # Gentle breathing / music bounce + squish on click
-        bob = math.sin(self._phase) * (s * (0.022 if mood != "music" else 0.048))
-        sx = 1.0 + math.sin(self._phase) * 0.022 + self._squish * 0.18
-        sy = 1.0 - math.sin(self._phase) * 0.022 - self._squish * 0.14
+        # Gentle breathing / upbeat music bounce up & down + squish on click
+        if mood == "music":
+            bob = -abs(math.sin(self._phase * 1.35)) * (s * 0.115) + s * 0.03
+            sx = 1.0 + math.sin(self._phase * 2.7) * 0.055 + self._squish * 0.18
+            sy = 1.0 - math.sin(self._phase * 2.7) * 0.055 - self._squish * 0.14
+        else:
+            bob = math.sin(self._phase) * (s * 0.022)
+            sx = 1.0 + math.sin(self._phase) * 0.022 + self._squish * 0.18
+            sy = 1.0 - math.sin(self._phase) * 0.022 - self._squish * 0.14
 
         painter.save()
         # Slightly shift down so upper-right reaction rays have breathing room
@@ -439,6 +462,50 @@ class NimoBotWidget(QWidget):
             painter.drawEllipse(local)
             painter.restore()
 
+        # ── 5b. Gaming Mode Gear: Over-ear Neon Headphones + Mini Controller ──
+        if mood == "gaming":
+            # Sleek over-ear headband
+            hp_dark = QColor("#181C26")
+            hp_glow = eye_col
+            painter.setPen(QPen(ink, outline_w * 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            band_rect = QRectF(-s * 0.37, -s * 0.355, s * 0.74, s * 0.44)
+            painter.drawArc(band_rect, 12 * 16, 156 * 16)
+            painter.setPen(QPen(hp_dark, max(1.8, s * 0.058), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawArc(band_rect, 12 * 16, 156 * 16)
+            painter.setPen(QPen(hp_glow, max(1.0, s * 0.022), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawArc(band_rect.adjusted(s * 0.015, s * 0.015, -s * 0.015, -s * 0.015), 25 * 16, 130 * 16)
+            # Glowing earcups
+            for side in (-1, 1):
+                cup = QRectF(side * s * 0.345 - s * 0.085, -s * 0.135, s * 0.17, s * 0.255)
+                painter.setPen(QPen(ink, outline_w))
+                painter.setBrush(hp_dark)
+                painter.drawRoundedRect(cup, s * 0.075, s * 0.075)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(hp_glow)
+                painter.drawRoundedRect(cup.adjusted(s * 0.05, s * 0.055, -s * 0.05, -s * 0.055), s * 0.03, s * 0.03)
+            # Mini wireless gaming controller tucked between Nimo's paws
+            ctrl_y = s * 0.20 + math.sin(self._phase * 2.2) * s * 0.014
+            ctrl = QRectF(-s * 0.22, ctrl_y - s * 0.075, s * 0.44, s * 0.19)
+            painter.setPen(QPen(ink, outline_w * 0.95))
+            painter.setBrush(QColor("#1F2430"))
+            painter.drawRoundedRect(ctrl, s * 0.085, s * 0.085)
+            # D-pad (left)
+            dx, dy = -s * 0.105, ctrl_y + s * 0.02
+            painter.setPen(QPen(QColor("#D1D5DB"), max(1.2, s * 0.032), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawLine(QPointF(dx - s * 0.032, dy), QPointF(dx + s * 0.032, dy))
+            painter.drawLine(QPointF(dx, dy - s * 0.032), QPointF(dx, dy + s * 0.032))
+            # ABXY dots (right)
+            painter.setPen(Qt.PenStyle.NoPen)
+            for ox, oy, col_hex in (
+                (0.08, -0.02, "#34D399"),
+                (0.125, 0.02, "#FB7185"),
+                (0.08, 0.055, "#60A5FA"),
+                (0.04, 0.02, "#FBBF24"),
+            ):
+                painter.setBrush(QColor(col_hex))
+                painter.drawEllipse(QPointF(s * ox, ctrl_y + s * oy), max(1.0, s * 0.022), max(1.0, s * 0.022))
+
         # ── 6. Two iconic white reaction ticks popping off upper-right! ──
         if self._tick_pop > 0.04:
             sc = 0.65 + 0.35 * self._tick_pop
@@ -469,6 +536,11 @@ class NimoBotWidget(QWidget):
                 painter.setPen(QColor(251, 113, 133, alpha))
                 painter.setFont(QFont("Segoe UI", max(7, int(s * 0.22))))
                 painter.drawText(QPointF(p.x, p.y), "♥")
+            elif p.kind == "note":
+                nc = QColor(eye_col.red(), eye_col.green(), eye_col.blue(), alpha)
+                painter.setPen(nc)
+                painter.setFont(QFont("Segoe UI", max(8, int(s * 0.24)), QFont.Weight.Bold))
+                painter.drawText(QPointF(p.x, p.y), "♪")
             else:
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QColor(255, 255, 255, alpha))

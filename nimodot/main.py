@@ -13,6 +13,7 @@ from .api.server import LocalApiServer
 from .core.database import Database, get_data_dir
 from .core.events import AppEventBus
 from .services import win32
+from .services.clipboard_svc import ClipboardHistoryService
 from .services.discord_svc import DiscordService
 from .services.media import MediaService
 from .services.monitor import SystemMonitorService
@@ -62,7 +63,7 @@ def main() -> int:
     settings = db.load_settings()
     bus = AppEventBus()
 
-    # TranslucentTB-style native Windows taskbar customizer (always keeps real taskbar!)
+    # TranslucentTB-style native Windows taskbar & shell customizer
     taskbar_style = TaskbarStyleService()
     taskbar_style.configure(
         settings.taskbar_style,
@@ -71,11 +72,15 @@ def main() -> int:
         settings.taskbar_tint_from_theme,
         settings.theme,
         settings.taskbar_match_media_color,
+        settings.taskbar_style_start_menu,
+        settings.taskbar_style_control_center,
+        settings.taskbar_style_tray_overflow,
     )
 
     monitor = SystemMonitorService(on_update=lambda snap: bus.telemetry_updated.emit(snap))
     media = MediaService(on_update=lambda state: bus.media_updated.emit(state))
     discord = DiscordService(mute_hotkey=settings.discord_mute_hotkey, deafen_hotkey=settings.discord_deafen_hotkey)
+    clipboard = ClipboardHistoryService()
     updater = UpdateChecker(auto_check=settings.check_updates_automatically)
 
     # Lively-style Win11 24H2+/Win10 MP4 live wallpaper engine
@@ -87,7 +92,7 @@ def main() -> int:
     if settings.api_enabled:
         api.start()
 
-    island = IslandWindow(db=db, monitor=monitor, media=media, discord=discord)
+    island = IslandWindow(db=db, monitor=monitor, media=media, discord=discord, clipboard=clipboard)
     hub = SettingsWindow(db=db, taskbar_style=taskbar_style, api_url=api.url, monitor=monitor, media=media)
     tray = NimodotTray(api_docs_url=api.docs_url)
 
@@ -114,6 +119,9 @@ def main() -> int:
             s.taskbar_tint_from_theme,
             s.theme,
             s.taskbar_match_media_color,
+            s.taskbar_style_start_menu,
+            s.taskbar_style_control_center,
+            s.taskbar_style_tray_overflow,
         )
         for w in widgets:
             w.apply_settings(s)

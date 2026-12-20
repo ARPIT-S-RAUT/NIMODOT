@@ -23,6 +23,7 @@ class GlassThemePalette:
     bot_eye_hex: str
     is_light: bool = False
     is_rgb: bool = False
+    background_image: str = ""
 
 
 THEMES: dict[str, GlassThemePalette] = {
@@ -199,6 +200,95 @@ THEMES: dict[str, GlassThemePalette] = {
         bot_visor_hex="#180D12",
         bot_eye_hex="#FBBF24",
     ),
+    # ── Scenic & Flagship Makeover Themes ────────────────────────
+    "dusk_peaks": GlassThemePalette(
+        id="dusk_peaks",
+        name="Dusk Peaks",
+        category="Scenic",
+        base_rgb=(24, 20, 42),
+        secondary_rgb=(48, 32, 66),
+        accent_hex="#FDBA74",
+        accent2_hex="#E879A6",
+        specular_top_rgba=(253, 186, 116, 148),
+        specular_bottom_rgba=(232, 121, 166, 85),
+        text_primary="#FFF7ED",
+        text_secondary="#E2C7D8",
+        sheen_rgba=(253, 186, 116, 58),
+        chip_rgba=(255, 255, 255, 34),
+        bot_visor_hex="#17122B",
+        bot_eye_hex="#FDBA74",
+        background_image="dusk_peaks.png",
+    ),
+    "crimson_ridge": GlassThemePalette(
+        id="crimson_ridge",
+        name="Crimson Ridge",
+        category="Scenic",
+        base_rgb=(28, 14, 26),
+        secondary_rgb=(66, 20, 40),
+        accent_hex="#FB7185",
+        accent2_hex="#FDBA74",
+        specular_top_rgba=(251, 113, 133, 155),
+        specular_bottom_rgba=(253, 186, 116, 80),
+        text_primary="#FFF1F2",
+        text_secondary="#E5B6C3",
+        sheen_rgba=(251, 113, 133, 62),
+        chip_rgba=(255, 255, 255, 34),
+        bot_visor_hex="#1D0B1A",
+        bot_eye_hex="#FB7185",
+        background_image="crimson_ridge.jpg",
+    ),
+    "pastel_horizon": GlassThemePalette(
+        id="pastel_horizon",
+        name="Pastel Horizon",
+        category="Scenic",
+        base_rgb=(36, 30, 52),
+        secondary_rgb=(64, 48, 76),
+        accent_hex="#F9A8D4",
+        accent2_hex="#C4B5FD",
+        specular_top_rgba=(249, 168, 212, 155),
+        specular_bottom_rgba=(196, 181, 253, 88),
+        text_primary="#FDF2F8",
+        text_secondary="#DECFE8",
+        sheen_rgba=(249, 168, 212, 58),
+        chip_rgba=(255, 255, 255, 36),
+        bot_visor_hex="#221A34",
+        bot_eye_hex="#F9A8D4",
+        background_image="pastel_horizon.jpg",
+    ),
+    "venu_sapphire": GlassThemePalette(
+        id="venu_sapphire",
+        name="Venu Sapphire",
+        category="Classic",
+        base_rgb=(10, 18, 36),
+        secondary_rgb=(18, 34, 64),
+        accent_hex="#3B82F6",
+        accent2_hex="#60A5FA",
+        specular_top_rgba=(96, 165, 250, 150),
+        specular_bottom_rgba=(59, 130, 246, 70),
+        text_primary="#EFF6FF",
+        text_secondary="#BFDBFE",
+        sheen_rgba=(96, 165, 250, 62),
+        chip_rgba=(255, 255, 255, 34),
+        bot_visor_hex="#081226",
+        bot_eye_hex="#60A5FA",
+    ),
+    "notchify_oled": GlassThemePalette(
+        id="notchify_oled",
+        name="Notchify OLED",
+        category="Classic",
+        base_rgb=(6, 6, 8),
+        secondary_rgb=(12, 12, 16),
+        accent_hex="#0EA5E9",
+        accent2_hex="#A855F7",
+        specular_top_rgba=(255, 255, 255, 118),
+        specular_bottom_rgba=(14, 165, 233, 62),
+        text_primary="#FFFFFF",
+        text_secondary="#A1A1AA",
+        sheen_rgba=(14, 165, 233, 52),
+        chip_rgba=(255, 255, 255, 28),
+        bot_visor_hex="#050507",
+        bot_eye_hex="#38BDF8",
+    ),
 }
 
 
@@ -217,6 +307,7 @@ def list_themes() -> list[dict]:
             "base": f"rgb{t.base_rgb}",
             "is_light": t.is_light,
             "is_rgb": t.is_rgb,
+            "background_image": t.background_image,
         }
         for t in THEMES.values()
     ]

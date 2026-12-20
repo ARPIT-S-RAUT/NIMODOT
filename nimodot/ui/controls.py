@@ -360,6 +360,46 @@ def draw_vector_icon(p: QPainter, name: str, rect: QRectF, color: QColor, stroke
         p.drawLine(QPointF(cx + r * 0.62, cy - r * 0.36), QPointF(cx + r * 0.76, cy + r * 0.02))
         p.drawLine(QPointF(cx + r * 0.62, cy - r * 0.36), QPointF(cx + r * 0.24, cy - r * 0.34))
 
+    elif name == "sliders":
+        for dy, kx in ((-0.46, 0.28), (0.0, -0.25), (0.46, 0.16)):
+            p.drawLine(QPointF(cx - r * 0.80, cy + dy * r), QPointF(cx + r * 0.80, cy + dy * r))
+            p.setBrush(color)
+            p.drawEllipse(QPointF(cx + kx * r, cy + dy * r), r * 0.20, r * 0.20)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+
+    elif name == "clipboard":
+        p.drawRoundedRect(QRectF(cx - r * 0.66, cy - r * 0.62, r * 1.32, r * 1.48), r * 0.20, r * 0.20)
+        p.drawRoundedRect(QRectF(cx - r * 0.32, cy - r * 0.86, r * 0.64, r * 0.34), r * 0.12, r * 0.12)
+        p.drawLine(QPointF(cx - r * 0.34, cy - r * 0.06), QPointF(cx + r * 0.34, cy - r * 0.06))
+        p.drawLine(QPointF(cx - r * 0.34, cy + r * 0.34), QPointF(cx + r * 0.20, cy + r * 0.34))
+
+    elif name == "pin":
+        p.drawLine(QPointF(cx - r * 0.42, cy - r * 0.66), QPointF(cx + r * 0.42, cy - r * 0.66))
+        p.drawLine(QPointF(cx - r * 0.28, cy - r * 0.66), QPointF(cx - r * 0.42, cy + r * 0.06))
+        p.drawLine(QPointF(cx + r * 0.28, cy - r * 0.66), QPointF(cx + r * 0.42, cy + r * 0.06))
+        p.drawLine(QPointF(cx - r * 0.62, cy + r * 0.06), QPointF(cx + r * 0.62, cy + r * 0.06))
+        p.drawLine(QPointF(cx, cy + r * 0.06), QPointF(cx, cy + r * 0.84))
+
+    elif name == "wifi":
+        p.drawArc(QRectF(cx - r * 0.90, cy - r * 0.45, r * 1.80, r * 1.50), 40 * 16, 100 * 16)
+        p.drawArc(QRectF(cx - r * 0.56, cy - r * 0.12, r * 1.12, r * 0.96), 40 * 16, 100 * 16)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawEllipse(QPointF(cx, cy + r * 0.48), r * 0.16, r * 0.16)
+
+    elif name == "power":
+        p.drawArc(QRectF(cx - r * 0.72, cy - r * 0.58, r * 1.44, r * 1.44), 130 * 16, 280 * 16)
+        p.drawLine(QPointF(cx, cy - r * 0.84), QPointF(cx, cy - r * 0.14))
+
+    elif name == "gamepad":
+        p.drawRoundedRect(QRectF(cx - r * 0.88, cy - r * 0.48, r * 1.76, r * 0.96), r * 0.42, r * 0.42)
+        p.drawLine(QPointF(cx - r * 0.50, cy), QPointF(cx - r * 0.18, cy))
+        p.drawLine(QPointF(cx - r * 0.34, cy - r * 0.16), QPointF(cx - r * 0.34, cy + r * 0.16))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawEllipse(QPointF(cx + r * 0.32, cy - r * 0.12), r * 0.10, r * 0.10)
+        p.drawEllipse(QPointF(cx + r * 0.50, cy + r * 0.10), r * 0.10, r * 0.10)
+
     p.restore()
 
 

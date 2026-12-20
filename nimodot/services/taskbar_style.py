@@ -134,7 +134,7 @@ def _abgr(r: int, g: int, b: int, a: int) -> int:
     return ((a & 0xFF) << 24) | ((b & 0xFF) << 16) | ((g & 0xFF) << 8) | (r & 0xFF)
 
 
-def _find_taskbars() -> list[int]:
+def _find_taskbars(include_tray_overflow: bool = False) -> list[int]:
     hwnds: list[int] = []
     primary = user32.FindWindowW("Shell_TrayWnd", None)
     if primary:
@@ -143,14 +143,28 @@ def _find_taskbars() -> list[int]:
     WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
 
     def enum_cb(hwnd, _lp) -> bool:
-        cls = ctypes.create_unicode_buffer(64)
-        user32.GetClassNameW(hwnd, cls, 64)
+        cls = ctypes.create_unicode_buffer(96)
+        user32.GetClassNameW(hwnd, cls, 96)
         if cls.value == "Shell_SecondaryTrayWnd":
+            hwnds.append(int(hwnd))
+        elif include_tray_overflow and cls.value == "TopLevelWindowForOverflowXamlIsland":
             hwnds.append(int(hwnd))
         return True
 
     user32.EnumWindows(WNDENUMPROC(enum_cb), 0)
     return hwnds
+
+
+def _find_process_pid_by_name(exe_name: str) -> int:
+    try:
+        import psutil
+        target = exe_name.lower()
+        for p in psutil.process_iter(["pid", "name"]):
+            if (p.info.get("name") or "").lower() == target:
+                return int(p.info["pid"])
+    except Exception:
+        pass
+    return 0
 
 
 def _get_explorer_pid() -> int:
@@ -272,11 +286,14 @@ class TaskbarStyleService(QObject):
         self._dynamic_max = True
         self._tint_theme = True
         self._match_media_color = True
+        self._style_start_menu = True
+        self._style_control_center = True
+        self._style_tray_overflow = True
         self._media_cover_rgb: tuple[int, int, int] | None = None
         self._theme_id = "obsidian"
         self._seq = 0
-        self._injected_pid = 0
-        self._injecting = False
+        self._injected_pids: dict[str, int] = {}
+        self._injecting: set[str] = set()
         self._tap_status = "Initializing…"
         self._is_win11 = sys.getwindowsversion().build >= 22000
 
@@ -330,28 +347,45 @@ class TaskbarStyleService(QObject):
         if not self._is_win11:
             self._set_tap_status("Active (Windows 10 Accent)")
             return
-        pid = _get_explorer_pid()
-        if not pid or pid == self._injected_pid or self._injecting:
-            return
         dll = _stage_tap_dll()
         if dll is None:
             self._set_tap_status("Accent-only (NimodotTaskbarTAP.dll not bundled)")
             return
 
-        self._injecting = True
+        targets: list[tuple[str, int]] = []
+        exp_pid = _get_explorer_pid()
+        if exp_pid:
+            targets.append(("explorer", exp_pid))
+        if self._style_start_menu:
+            sp = _find_process_pid_by_name("StartMenuExperienceHost.exe")
+            if sp:
+                targets.append(("start", sp))
+        if self._style_control_center:
+            cp = _find_process_pid_by_name("ShellExperienceHost.exe")
+            if cp:
+                targets.append(("control", cp))
 
-        def _worker() -> None:
-            try:
-                ok, msg = _inject_xaml_tap(pid, dll)
-                if ok:
-                    self._injected_pid = pid
-                self._set_tap_status(msg)
-            except Exception as exc:
-                self._set_tap_status(f"TAP error: {exc}")
-            finally:
-                self._injecting = False
+        for label, pid in targets:
+            if self._injected_pids.get(label) == pid or label in self._injecting:
+                continue
+            self._injecting.add(label)
 
-        threading.Thread(target=_worker, daemon=True, name="nimodot-tap-init").start()
+            def _worker(lbl: str = label, target_pid: int = pid) -> None:
+                try:
+                    ok, msg = _inject_xaml_tap(target_pid, dll)
+                    if ok:
+                        self._injected_pids[lbl] = target_pid
+                    if lbl == "explorer":
+                        active_cnt = len(self._injected_pids)
+                        suffix = f" ({active_cnt} shell hosts)" if active_cnt > 1 else ""
+                        self._set_tap_status(f"{msg}{suffix}")
+                except Exception as exc:
+                    if lbl == "explorer":
+                        self._set_tap_status(f"TAP error: {exc}")
+                finally:
+                    self._injecting.discard(lbl)
+
+            threading.Thread(target=_worker, daemon=True, name=f"nimodot-tap-{label}").start()
 
     def configure(
         self,
@@ -361,12 +395,18 @@ class TaskbarStyleService(QObject):
         tint_from_theme: bool,
         theme_id: str,
         match_media_color: bool = True,
+        style_start_menu: bool = True,
+        style_control_center: bool = True,
+        style_tray_overflow: bool = True,
     ) -> None:
         self._style = style
         self._opacity = max(0.0, min(1.0, opacity))
         self._dynamic_max = dynamic_maximized
         self._tint_theme = tint_from_theme
         self._match_media_color = match_media_color
+        self._style_start_menu = style_start_menu
+        self._style_control_center = style_control_center
+        self._style_tray_overflow = style_tray_overflow
         self._theme_id = theme_id
         self.apply_now()
 
@@ -388,7 +428,7 @@ class TaskbarStyleService(QObject):
     def apply_now(self) -> None:
         self._ensure_tap_injected()
 
-        hwnds = _find_taskbars()
+        hwnds = _find_taskbars(include_tray_overflow=self._style_tray_overflow)
         if not hwnds:
             return
 
@@ -438,8 +478,17 @@ class TaskbarStyleService(QObject):
             alpha = 0
             col = 0
 
-        # Broadcast to Explorer XAML TAP (Win11)
-        flags = 1 if style != "normal" else 2  # active vs restore
+        # Broadcast to Explorer + Start Menu + Control Center + Tray Overflow XAML TAP (Win11)
+        if style == "normal":
+            flags = 2
+        else:
+            flags = 1 | 4  # active + taskbar
+            if self._style_start_menu:
+                flags |= 8
+            if self._style_control_center:
+                flags |= 16
+            if self._style_tray_overflow:
+                flags |= 32
         self._write_shared_state(mode, r, g, b, alpha, flags)
 
         # Also apply Win32 backdrop policy so Blur / Acrylic / Clear show cleanly behind XAML
@@ -449,7 +498,7 @@ class TaskbarStyleService(QObject):
     def restore_default(self) -> None:
         self._write_shared_state(0, 0, 0, 0, 0, 2)
         win32.restore_native_taskbar()
-        for hwnd in _find_taskbars():
+        for hwnd in _find_taskbars(include_tray_overflow=True):
             _apply_accent(hwnd, ACCENT_DISABLED, 0)
 
     def stop(self) -> None:

@@ -57,7 +57,7 @@ struct TaskbarSharedState {
     uint8_t  g;
     uint8_t  b;
     uint8_t  a;
-    uint32_t flags;     // bit 0 = active, bit 1 = restore
+    uint32_t flags;     // bit0=active, bit1=restore, bit2=taskbar, bit3=start, bit4=control_center, bit5=tray_overflow
     uint32_t reserved[2];
 };
 #pragma pack(pop)
@@ -132,8 +132,16 @@ struct ElemNode {
     std::wstring name;
 };
 
+enum TargetKind : uint8_t {
+    KindTaskbar = 1,
+    KindStartMenu = 2,
+    KindControlCenter = 3,
+    KindTrayOverflow = 4,
+};
+
 struct TrackedTarget {
     InstanceHandle handle = 0;
+    TargetKind kind = KindTaskbar;
     bool isStroke = false;
     bool saved = false;
     double origOpacity = 1.0;
@@ -227,22 +235,33 @@ public:
 
             bool match = false;
             bool isStroke = false;
+            TargetKind kind = KindTaskbar;
 
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
                 m_nodes[element.Handle] = ElemNode{ relation.Parent, typeStr, nameStr };
 
-                if (nameStr == L"BackgroundFill" || nameStr == L"BackgroundStroke") {
-                    if (HasTaskbarAncestorLocked(element.Handle)) {
+                const bool isBgName =
+                    nameStr == L"BackgroundFill" ||
+                    nameStr == L"BackgroundStroke" ||
+                    nameStr == L"AcrylicOverlay" ||
+                    nameStr == L"BackgroundBorder" ||
+                    nameStr == L"TopLevelWindowBorder";
+
+                if (isBgName) {
+                    TargetKind detected = DetectShellKindLocked(element.Handle);
+                    if (detected != 0) {
                         match = true;
-                        isStroke = (nameStr == L"BackgroundStroke");
+                        kind = detected;
+                        isStroke = (nameStr == L"BackgroundStroke" || nameStr == L"BackgroundBorder");
                     }
                 }
             }
 
             if (match) {
-                char buf[160]{};
-                sprintf_s(buf, "Matched taskbar element: %ls (%ls)", nameStr.c_str(), typeStr.c_str());
+                char buf[192]{};
+                sprintf_s(buf, "Matched kind=%u element: %ls (%ls)",
+                          static_cast<unsigned>(kind), nameStr.c_str(), typeStr.c_str());
                 TapLog(buf);
 
                 {
@@ -257,17 +276,17 @@ public:
                     if (!exists) {
                         TrackedTarget tt;
                         tt.handle = element.Handle;
+                        tt.kind = kind;
                         tt.isStroke = isStroke;
                         m_targets.push_back(tt);
                     }
                 }
 
-                // Cache dispatcher from first matched element
                 CacheDispatcher(element.Handle);
 
                 TaskbarSharedState st{};
                 if (ReadSharedState(st) && (st.flags & 1)) {
-                    ApplyTarget(element.Handle, isStroke, st);
+                    ApplyTarget(element.Handle, kind, isStroke, st);
                 }
             }
         } else if (mutationType == Remove) {
@@ -294,30 +313,55 @@ public:
     }
 
     void ApplyAllOnUIThread(const TaskbarSharedState& st) {
-        std::vector<std::pair<InstanceHandle, bool>> copy;
+        struct Item { InstanceHandle h; TargetKind kind; bool isStroke; };
+        std::vector<Item> copy;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             copy.reserve(m_targets.size());
             for (const auto& t : m_targets) {
-                copy.emplace_back(t.handle, t.isStroke);
+                copy.push_back(Item{ t.handle, t.kind, t.isStroke });
             }
         }
-        for (const auto& p : copy) {
-            ApplyTarget(p.first, p.second, st);
+        for (const auto& it : copy) {
+            ApplyTarget(it.h, it.kind, it.isStroke, st);
         }
     }
 
 private:
-    bool HasTaskbarAncestorLocked(InstanceHandle h) const {
+    TargetKind DetectShellKindLocked(InstanceHandle h) const {
         InstanceHandle cur = h;
         for (int depth = 0; depth < 32 && cur != 0; ++depth) {
             auto it = m_nodes.find(cur);
             if (it == m_nodes.end()) break;
-            if (it->second.type.find(L"Taskbar") != std::wstring::npos) {
-                return true;
+            const auto& tp = it->second.type;
+            const auto& nm = it->second.name;
+            if (tp.find(L"Overflow") != std::wstring::npos || nm.find(L"Overflow") != std::wstring::npos) {
+                return KindTrayOverflow;
+            }
+            if (tp.find(L"StartMenu") != std::wstring::npos || tp.find(L"StartDocked") != std::wstring::npos) {
+                return KindStartMenu;
+            }
+            if (tp.find(L"ControlCenter") != std::wstring::npos ||
+                tp.find(L"QuickActions") != std::wstring::npos ||
+                tp.find(L"ActionCenter") != std::wstring::npos) {
+                return KindControlCenter;
+            }
+            if (tp.find(L"Taskbar") != std::wstring::npos) {
+                return KindTaskbar;
             }
             cur = it->second.parent;
         }
+        return static_cast<TargetKind>(0);
+    }
+
+    static bool IsKindEnabled(TargetKind kind, uint32_t flags) {
+        // Default legacy callers (no category bits set) to Taskbar only
+        bool hasCategoryBits = (flags & (4 | 8 | 16 | 32)) != 0;
+        if (!hasCategoryBits) return kind == KindTaskbar;
+        if (kind == KindTaskbar) return (flags & 4) != 0;
+        if (kind == KindStartMenu) return (flags & 8) != 0;
+        if (kind == KindControlCenter) return (flags & 16) != 0;
+        if (kind == KindTrayOverflow) return (flags & 32) != 0;
         return false;
     }
 
@@ -334,7 +378,7 @@ private:
         }
     }
 
-    void ApplyTarget(InstanceHandle handle, bool isStroke, const TaskbarSharedState& st) {
+    void ApplyTarget(InstanceHandle handle, TargetKind kind, bool isStroke, const TaskbarSharedState& st) {
         if (!m_diagnostics) return;
         ComPtr<IInspectable> insp;
         if (FAILED(m_diagnostics->GetIInspectableFromHandle(handle, &insp)) || !insp) return;
@@ -349,7 +393,7 @@ private:
         // Snapshot original values once for clean Restore/Normal
         ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> origBrush;
         double origOpacity = 1.0;
-        bool restore = (st.mode == 0) || (st.flags & 2);
+        bool restore = (st.mode == 0) || (st.flags & 2) || !IsKindEnabled(kind, st.flags);
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             for (auto& t : m_targets) {

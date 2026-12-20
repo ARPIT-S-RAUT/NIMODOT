@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
 from ..core.themes import GlassThemePalette, get_theme
@@ -42,6 +42,9 @@ class LiquidGlassPanel(QWidget):
         self._hovered = False
         self._rgb_phase = 0.0
         self._dynamic_glow: QColor | None = None
+        self._bg_pixmap: QPixmap | None = None
+        self._bg_path: str = ""
+        self._glass_dock_bar: bool = False
 
         self._rgb_timer = QTimer(self)
         self._rgb_timer.setInterval(50)
@@ -58,6 +61,7 @@ class LiquidGlassPanel(QWidget):
         enable_specular: bool | None = None,
         notch_top: bool | None = None,
         pure_oled: bool | None = None,
+        glass_dock_bar: bool | None = None,
     ) -> None:
         if theme_id is not None:
             self._theme = get_theme(theme_id)
@@ -77,6 +81,21 @@ class LiquidGlassPanel(QWidget):
             self._notch_top = notch_top
         if pure_oled is not None:
             self._pure_oled = pure_oled
+        if glass_dock_bar is not None:
+            self._glass_dock_bar = glass_dock_bar
+        self.update()
+
+    def set_background_image(self, path: str | None) -> None:
+        """Sets an optional scenic wallpaper image rendered beneath a translucent glass scrim."""
+        p_str = path or ""
+        if p_str == self._bg_path:
+            return
+        self._bg_path = p_str
+        if p_str:
+            pm = QPixmap(p_str)
+            self._bg_pixmap = pm if not pm.isNull() else None
+        else:
+            self._bg_pixmap = None
         self.update()
 
     def set_dynamic_glow(self, hex_color: str | None) -> None:
@@ -164,6 +183,25 @@ class LiquidGlassPanel(QWidget):
         painter.save()
         painter.setClipPath(path)
 
+        # Optional scenic mountain background behind Settings Hub (frosted scrim keeps text crisp)
+        if self._bg_pixmap is not None and not self._bg_pixmap.isNull():
+            scaled = self._bg_pixmap.scaled(
+                self.size(),
+                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            sx = max(0, (scaled.width() - self.width()) // 2)
+            sy = max(0, (scaled.height() - self.height()) // 2)
+            painter.save()
+            painter.setOpacity(0.36 if not t.is_light else 0.42)
+            painter.drawPixmap(0, 0, scaled, sx, sy, self.width(), self.height())
+            painter.restore()
+            # Rich dark frosted veil so UI cards pop crisply over the landscape
+            scrim = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+            scrim.setColorAt(0.0, QColor(*t.base_rgb, 178))
+            scrim.setColorAt(1.0, QColor(*t.secondary_rgb, 212))
+            painter.fillRect(rect, scrim)
+
         # Delicate warm/accent/album-cover bottom edge reflection (subtle OLED glass depth)
         accent = self._dynamic_glow if self._dynamic_glow is not None else (
             rgb_chroma_color(self._rgb_phase, 0.85, 1.0) if t.is_rgb else QColor(t.accent_hex)
@@ -194,6 +232,14 @@ class LiquidGlassPanel(QWidget):
             sheen.setColorAt(0.0, QColor(sc.red(), sc.green(), sc.blue(), 26 if not t.is_light else 65))
             sheen.setColorAt(1.0, QColor(sc.red(), sc.green(), sc.blue(), 0))
             painter.fillRect(rect, sheen)
+
+        # Venu-inspired top indicator pill inside glass_dock style
+        if self._glass_dock_bar and rect.height() > 54:
+            pill_w = min(44.0, rect.width() * 0.08)
+            pill_rect = QRectF(rect.center().x() - pill_w * 0.5, rect.top() + 5.5, pill_w, 3.0)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(255, 255, 255, 160))
+            painter.drawRoundedRect(pill_rect, 1.5, 1.5)
 
         painter.restore()
 

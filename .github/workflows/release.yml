@@ -69,6 +69,7 @@ jobs:
             --name $exeName `
             --icon "assets/nimodot.ico" `
             --add-binary "native/NimodotTaskbarTAP/NimodotTaskbarTAP.dll;." `
+            --add-data "assets;assets" `
             --hidden-import uvicorn.logging `
             --hidden-import uvicorn.loops `
             --hidden-import uvicorn.loops.auto `

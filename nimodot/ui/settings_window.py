@@ -110,7 +110,7 @@ class NotchPreviewBanner(QWidget):
         if self.island_preview:
             self.preview_holder = QHBoxLayout()
             self.preview_holder.addStretch(1)
-            self.island_preview.setFixedSize(564, 186)
+            self.island_preview.setFixedSize(520, 186)
             self.island_preview.set_expanded_ui(True)
             self.preview_holder.addWidget(self.island_preview)
             self.preview_holder.addStretch(1)
@@ -135,7 +135,7 @@ class NotchPreviewBanner(QWidget):
             return
         opened = (key == "open")
         self.island_preview.set_expanded_ui(opened)
-        self.island_preview.setFixedSize(564 if opened else 232, 186 if opened else 38)
+        self.island_preview.setFixedSize(520 if opened else 232, 186 if opened else 38)
 
     def sync_settings(self, s: AppSettings) -> None:
         if self.island_preview:
@@ -296,6 +296,7 @@ class SettingsWindow(QWidget):
     def _scroll(self, w: QWidget) -> QScrollArea:
         sc = QScrollArea()
         sc.setWidgetResizable(True)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         sc.setFrameShape(QFrame.Shape.NoFrame)
         sc.setStyleSheet("QScrollArea { background: transparent; border: none; }")
         w.setObjectName("ScrollPage")
@@ -355,10 +356,40 @@ class SettingsWindow(QWidget):
         lay.addLayout(self._header("Settings", "Appearance"))
         lay.addWidget(self._divider())
 
-        self.seg_shape = SegmentedControl([("floating_pill", "Island"), ("edge_notch", "Notch")], active="edge_notch")
-        self.seg_shape.setFixedWidth(220)
+        self.seg_shape = SegmentedControl(
+            [
+                ("edge_notch", "Notch"),
+                ("floating_pill", "Pill"),
+                ("glass_dock", "Glass"),
+                ("compact_bar", "Slim"),
+            ],
+            active="edge_notch",
+        )
+        self.seg_shape.setFixedWidth(250)
         self.seg_shape.changed.connect(self._on_shape_changed)
-        lay.addWidget(SettingRow("Shape", "Floating pill or concave notch joined to top bezel", self.seg_shape))
+        lay.addWidget(SettingRow("Notch style", "Concave bezel notch, floating pill, glass card, or slim bar", self.seg_shape))
+
+        self.seg_notch_size = SegmentedControl(
+            [("compact", "Compact"), ("standard", "Standard"), ("wide", "Wide")],
+            active="standard",
+        )
+        self.seg_notch_size.setFixedWidth(220)
+        self.seg_notch_size.changed.connect(self._on_notch_size_changed)
+        lay.addWidget(SettingRow("Expanded notch size", "Strict centered width cap (long song titles auto-elide)", self.seg_notch_size))
+
+        self.seg_bg = SegmentedControl(
+            [
+                ("auto", "Auto"),
+                ("none", "None"),
+                ("dusk_peaks.png", "Dusk"),
+                ("crimson_ridge.jpg", "Crimson"),
+                ("pastel_horizon.jpg", "Pastel"),
+            ],
+            active="auto",
+        )
+        self.seg_bg.setFixedWidth(275)
+        self.seg_bg.changed.connect(self._on_bg_changed)
+        lay.addWidget(SettingRow("Settings backdrop", "Ambient scenic mountain wallpaper behind Settings Hub", self.seg_bg))
 
         r_op, self.sl_opacity, self.val_opacity = self._slider_row("Glass opacity", 35, 98, "%", self._on_opacity_changed)
         lay.addLayout(r_op)
@@ -389,7 +420,7 @@ class SettingsWindow(QWidget):
 
         lay.addWidget(self._divider())
 
-        for cat, heading in (("Classic", "CLASSIC SURFACES"), ("Gaming", "GAMING & RGB THEMES")):
+        for cat, heading in (("Classic", "CLASSIC SURFACES"), ("Scenic", "SCENIC LANDSCAPE THEMES"), ("Gaming", "GAMING & RGB THEMES")):
             h = QLabel(heading)
             h.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
             h.setStyleSheet("color: #7A8294; letter-spacing: 0.9px; margin-top: 6px;")
@@ -425,9 +456,10 @@ class SettingsWindow(QWidget):
         self.sw_clock = ToggleSwitch(True)
         self.sw_eq = ToggleSwitch(True)
         self.sw_fps_pill = ToggleSwitch(True)
+        self.sw_privacy = ToggleSwitch(True)
         self.sw_game_auto = ToggleSwitch(True)
         self.sw_fps_hud = ToggleSwitch(False)
-        for sw in (self.sw_island, self.sw_hover, self.sw_clock, self.sw_eq, self.sw_fps_pill, self.sw_game_auto, self.sw_fps_hud):
+        for sw in (self.sw_island, self.sw_hover, self.sw_clock, self.sw_eq, self.sw_fps_pill, self.sw_privacy, self.sw_game_auto, self.sw_fps_hud):
             sw.toggled.connect(self._save_toggles)
 
         lay.addWidget(SettingRow("Enable top notch", "Always visible centered on your primary monitor", self.sw_island))
@@ -435,6 +467,7 @@ class SettingsWindow(QWidget):
         lay.addWidget(SettingRow("Compact clock", "Show HH:MM inside the resting pill", self.sw_clock))
         lay.addWidget(SettingRow("Live equalizer", "Animated bars when media is playing", self.sw_eq))
         lay.addWidget(SettingRow("Compact FPS badge", "Show live frame-rate chip inside notch", self.sw_fps_pill))
+        lay.addWidget(SettingRow("Privacy indicators", "Show live green camera / orange mic dots on notch", self.sw_privacy))
         lay.addWidget(self._divider())
         lay.addWidget(SettingRow("Auto Game Mode", "Switch Nimo eyes on fullscreen apps & games", self.sw_game_auto))
         lay.addWidget(SettingRow("Floating FPS HUD", "Keep Gaming FPS widget pinned above games", self.sw_fps_hud))
@@ -651,6 +684,18 @@ class SettingsWindow(QWidget):
         self.sw_tb_media.toggled.connect(self._save_toggles)
         lay.addWidget(SettingRow("Match media cover color", "Sync taskbar tint with the active song or video cover art", self.sw_tb_media))
 
+        self.sw_tb_start = ToggleSwitch(True)
+        self.sw_tb_start.toggled.connect(self._save_toggles)
+        lay.addWidget(SettingRow("Apply to Start Menu", "Hook StartMenuExperienceHost.exe with the same style", self.sw_tb_start))
+
+        self.sw_tb_cc = ToggleSwitch(True)
+        self.sw_tb_cc.toggled.connect(self._save_toggles)
+        lay.addWidget(SettingRow("Apply to Control Center", "Hook ShellExperienceHost.exe Quick Settings panel", self.sw_tb_cc))
+
+        self.sw_tb_tray = ToggleSwitch(True)
+        self.sw_tb_tray.toggled.connect(self._save_toggles)
+        lay.addWidget(SettingRow("Apply to Tray Overflow", "Style the ^ hidden icon tray popup window too", self.sw_tb_tray))
+
         lay.addWidget(self._divider())
         self.lbl_tb_status = QLabel(f"Engine: {self.taskbar_style.tap_status}")
         self.lbl_tb_status.setFont(QFont("Segoe UI Variable Text", 8))
@@ -739,6 +784,8 @@ class SettingsWindow(QWidget):
         self._settings = s
 
         self.seg_shape.set_active(s.island_style)
+        self.seg_notch_size.set_active(s.notch_size)
+        self.seg_bg.set_active(s.settings_background)
         self.sl_opacity.setValue(int(s.glass_opacity * 100))
         self.val_opacity.setText(f"{int(s.glass_opacity * 100)}%")
         self.sw_sheen.setChecked(s.enable_cursor_sheen)
@@ -752,6 +799,7 @@ class SettingsWindow(QWidget):
         self.sw_clock.setChecked(s.island_show_clock)
         self.sw_eq.setChecked(s.island_show_visualizer)
         self.sw_fps_pill.setChecked(s.island_show_fps_pill)
+        self.sw_privacy.setChecked(s.island_show_privacy_dots)
         self.sw_game_auto.setChecked(s.gaming_mode_auto)
         self.sw_fps_hud.setChecked(s.gaming_fps_overlay)
         self.ed_cap_dir.setText(s.capture_directory or str(default_capture_dir()))
@@ -788,6 +836,9 @@ class SettingsWindow(QWidget):
         self.sw_tb_max.setChecked(s.taskbar_dynamic_maximized)
         self.sw_tb_theme.setChecked(s.taskbar_tint_from_theme)
         self.sw_tb_media.setChecked(s.taskbar_match_media_color)
+        self.sw_tb_start.setChecked(s.taskbar_style_start_menu)
+        self.sw_tb_cc.setChecked(s.taskbar_style_control_center)
+        self.sw_tb_tray.setChecked(s.taskbar_style_tray_overflow)
 
         self.sw_startup.setChecked(win32.is_startup_enabled())
         st = self.db.get_stats()
@@ -798,9 +849,30 @@ class SettingsWindow(QWidget):
         self._apply_theme(s)
         self._loading = False
 
+    def _resolve_bg_path(self, s: AppSettings) -> str | None:
+        import sys
+        from pathlib import Path
+
+        choice = s.settings_background or "auto"
+        if choice == "none":
+            return None
+        fname = get_theme(s.theme).background_image if choice == "auto" else choice
+        if not fname:
+            return None
+        roots = []
+        if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+            roots.append(Path(sys._MEIPASS) / "assets" / "backgrounds")
+        roots.append(Path(__file__).resolve().parent.parent.parent / "assets" / "backgrounds")
+        for r in roots:
+            p = r / fname
+            if p.exists():
+                return str(p)
+        return None
+
     def _apply_theme(self, s: AppSettings) -> None:
         self.setStyleSheet(build_pill_stylesheet(s.theme))
         self.glass.apply_style(theme_id=s.theme, opacity=0.96, pure_oled=(s.theme == "obsidian"))
+        self.glass.set_background_image(self._resolve_bg_path(s))
         self.preview_banner.sync_settings(s)
         for bot in (self.brand_nimo, self.preview_nimo):
             bot.apply_settings(s.theme, s.companion_mood, s.companion_sleeping, s.companion_follow_cursor, s.companion_react_music)
@@ -823,6 +895,18 @@ class SettingsWindow(QWidget):
         if self._loading:
             return
         self._settings.island_style = style  # type: ignore[assignment]
+        self._commit()
+
+    def _on_notch_size_changed(self, size: str) -> None:
+        if self._loading:
+            return
+        self._settings.notch_size = size  # type: ignore[assignment]
+        self._commit()
+
+    def _on_bg_changed(self, bg: str) -> None:
+        if self._loading:
+            return
+        self._settings.settings_background = bg
         self._commit()
 
     def _pick_mood(self, mood: str) -> None:
@@ -865,6 +949,7 @@ class SettingsWindow(QWidget):
         s.island_show_clock = self.sw_clock.isChecked()
         s.island_show_visualizer = self.sw_eq.isChecked()
         s.island_show_fps_pill = self.sw_fps_pill.isChecked()
+        s.island_show_privacy_dots = self.sw_privacy.isChecked()
         s.gaming_mode_auto = self.sw_game_auto.isChecked()
         s.gaming_fps_overlay = self.sw_fps_hud.isChecked()
         s.live_wallpaper_enabled = self.sw_wp_en.isChecked()
@@ -878,6 +963,9 @@ class SettingsWindow(QWidget):
         s.taskbar_dynamic_maximized = self.sw_tb_max.isChecked()
         s.taskbar_tint_from_theme = self.sw_tb_theme.isChecked()
         s.taskbar_match_media_color = self.sw_tb_media.isChecked()
+        s.taskbar_style_start_menu = self.sw_tb_start.isChecked()
+        s.taskbar_style_control_center = self.sw_tb_cc.isChecked()
+        s.taskbar_style_tray_overflow = self.sw_tb_tray.isChecked()
         self._commit()
 
     def _on_viz_changed(self, theme: str) -> None:
