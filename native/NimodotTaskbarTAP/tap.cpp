@@ -27,6 +27,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cwctype>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -63,6 +64,8 @@ struct TaskbarSharedState {
 #pragma pack(pop)
 
 static std::atomic<long> g_dllRefCount{ 0 };
+static std::atomic<uint8_t> g_hostKind{ 0 }; // 0=unknown, 1=explorer, 2=start, 3=control
+static std::atomic<int> g_diagLogged{ 0 };
 
 static void TapLog(const char* msg) {
     wchar_t tmp[MAX_PATH]{};
@@ -245,15 +248,39 @@ public:
                     nameStr == L"BackgroundFill" ||
                     nameStr == L"BackgroundStroke" ||
                     nameStr == L"AcrylicOverlay" ||
+                    nameStr == L"AcrylicBorder" ||
                     nameStr == L"BackgroundBorder" ||
-                    nameStr == L"TopLevelWindowBorder";
+                    nameStr == L"TopLevelWindowBorder" ||
+                    nameStr == L"InnerBorder" ||
+                    nameStr == L"OuterBorder" ||
+                    nameStr == L"StartMenuBackground" ||
+                    nameStr == L"BackgroundControl" ||
+                    nameStr == L"SurfaceBackground" ||
+                    nameStr == L"ShadowBorder" ||
+                    (g_hostKind.load() != 1 && nameStr == L"Background");
+
+                if (g_hostKind.load() >= 2 && !nameStr.empty() && g_diagLogged.load() < 30) {
+                    if (typeStr.find(L"Rectangle") != std::wstring::npos ||
+                        typeStr.find(L"Border") != std::wstring::npos ||
+                        typeStr.find(L"Grid") != std::wstring::npos) {
+                        g_diagLogged++;
+                        char dbuf[220]{};
+                        sprintf_s(dbuf, "Host=%u elem: name=%ls type=%ls",
+                                  static_cast<unsigned>(g_hostKind.load()), nameStr.c_str(), typeStr.c_str());
+                        TapLog(dbuf);
+                    }
+                }
 
                 if (isBgName) {
                     TargetKind detected = DetectShellKindLocked(element.Handle);
+                    if (detected == 0 && g_hostKind.load() >= 2) {
+                        detected = static_cast<TargetKind>(g_hostKind.load());
+                    }
                     if (detected != 0) {
                         match = true;
                         kind = detected;
-                        isStroke = (nameStr == L"BackgroundStroke" || nameStr == L"BackgroundBorder");
+                        isStroke = (nameStr == L"BackgroundStroke" || nameStr == L"BackgroundBorder" ||
+                                    nameStr == L"InnerBorder" || nameStr == L"OuterBorder");
                     }
                 }
             }
@@ -558,7 +585,20 @@ extern "C" HRESULT STDMETHODCALLTYPE DllCanUnloadNow() {
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hModule);
-        TapLog("NimodotTaskbarTAP.dll attached");
+        wchar_t exePath[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+        std::wstring low(exePath);
+        for (auto& ch : low) ch = towlower(ch);
+        if (low.find(L"startmenuexperiencehost") != std::wstring::npos) {
+            g_hostKind.store(KindStartMenu);
+            TapLog("NimodotTaskbarTAP v2 attached to StartMenuExperienceHost.exe");
+        } else if (low.find(L"shellexperiencehost") != std::wstring::npos) {
+            g_hostKind.store(KindControlCenter);
+            TapLog("NimodotTaskbarTAP v2 attached to ShellExperienceHost.exe");
+        } else {
+            g_hostKind.store(KindTaskbar);
+            TapLog("NimodotTaskbarTAP v2 attached to explorer.exe");
+        }
     }
     return TRUE;
 }

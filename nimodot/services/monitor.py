@@ -13,7 +13,7 @@ import psutil
 from PySide6.QtCore import QObject, QTimer
 
 from ..core.models import SystemTelemetry
-from . import win32
+from . import audio, win32
 
 
 def _read_rtss_fps() -> float | None:
@@ -120,6 +120,12 @@ class SystemMonitorService(QObject):
         self._last_net = cur_net
         self._last_net_ts = now
 
+        # Sync real Windows Core Audio volume & mute
+        try:
+            self._volume, self._muted = audio.get_master_volume()
+        except Exception:
+            pass
+
         # FPS telemetry: real RTSS hook first, otherwise live display refresh pacing
         rtss_fps = _read_rtss_fps()
         fullscreen = win32.is_foreground_fullscreen(self._own_pid)
@@ -163,23 +169,27 @@ class SystemMonitorService(QObject):
         self.latest = snap
         self._on_update(snap)
 
-    def toggle_mute(self) -> None:
-        self._muted = not self._muted
-        win32.tap_key(win32.VK_VOLUME_MUTE)
-        self.latest.is_muted = self._muted
-        self._on_update(self.latest)
-
-    def step_volume(self, delta: int) -> None:
-        if delta > 0:
-            win32.tap_key(win32.VK_VOLUME_UP)
-        else:
-            win32.tap_key(win32.VK_VOLUME_DOWN)
-        self._volume = max(0, min(100, self._volume + delta))
-        if self._volume > 0:
+    def set_volume(self, percent: int) -> None:
+        v = max(0, min(100, int(percent)))
+        audio.set_master_volume(v)
+        self._volume = v
+        if v > 0 and self._muted:
+            audio.set_master_mute(False)
             self._muted = False
         self.latest.volume_percent = self._volume
         self.latest.is_muted = self._muted
         self._on_update(self.latest)
+
+    def toggle_mute(self) -> None:
+        new_m = not self._muted
+        if not audio.set_master_mute(new_m):
+            win32.tap_key(win32.VK_VOLUME_MUTE)
+        self._muted = new_m
+        self.latest.is_muted = self._muted
+        self._on_update(self.latest)
+
+    def step_volume(self, delta: int) -> None:
+        self.set_volume(self._volume + delta)
 
     def stop(self) -> None:
         self._timer.stop()

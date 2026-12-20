@@ -71,7 +71,7 @@ class NimoBotWidget(QWidget):
         self.current_mood_label = "Ready"
 
         self._timer = QTimer(self)
-        self._timer.setInterval(33)
+        self._timer.setInterval(16)  # Buttery 60 FPS
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
@@ -169,7 +169,7 @@ class NimoBotWidget(QWidget):
         super().mousePressEvent(event)
 
     def _tick(self) -> None:
-        dt = 0.033
+        dt = 0.016
         mood = self._effective_mood()
         speed = 1.6 if mood == "sleepy" else (7.0 if mood == "music" else (3.5 if mood == "gaming" else 2.5))
         self._phase += dt * speed

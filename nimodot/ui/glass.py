@@ -202,6 +202,35 @@ class LiquidGlassPanel(QWidget):
             scrim.setColorAt(1.0, QColor(*t.secondary_rgb, 212))
             painter.fillRect(rect, scrim)
 
+        # Optional Dot-Matrix texture (DOT MATRIX theme)
+        if t.notch_bar_style == "dot_matrix":
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(255, 255, 255, 22))
+            step = 10.0
+            yy = rect.top() + 5.0
+            while yy < rect.bottom():
+                xx = rect.left() + 5.0
+                while xx < rect.right():
+                    painter.drawEllipse(QPointF(xx, yy), 0.9, 0.9)
+                    xx += step
+                yy += step
+
+        # Optional Frutiger Aero / Prism top gloss reflection
+        if t.notch_bar_style == "aero":
+            gloss = QLinearGradient(rect.left(), rect.top(), rect.left(), rect.top() + rect.height() * 0.45)
+            gloss.setColorAt(0.0, QColor(255, 255, 255, 130))
+            gloss.setColorAt(1.0, QColor(255, 255, 255, 0))
+            painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), rect.height() * 0.45), gloss)
+
+        # Optional Aurora rainbow top accent stripe
+        if t.notch_bar_style == "rainbow":
+            rb = QLinearGradient(rect.left(), rect.top(), rect.right(), rect.top())
+            rb.setColorAt(0.0, QColor(34, 211, 238, 175))
+            rb.setColorAt(0.35, QColor(168, 85, 247, 175))
+            rb.setColorAt(0.7, QColor(236, 72, 153, 175))
+            rb.setColorAt(1.0, QColor(249, 115, 22, 175))
+            painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), 3.0), rb)
+
         # Delicate warm/accent/album-cover bottom edge reflection (subtle OLED glass depth)
         accent = self._dynamic_glow if self._dynamic_glow is not None else (
             rgb_chroma_color(self._rgb_phase, 0.85, 1.0) if t.is_rgb else QColor(t.accent_hex)
@@ -260,6 +289,8 @@ class LiquidGlassPanel(QWidget):
                 rim.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 135))
                 rim.setColorAt(1.0, QColor(255, 255, 255, 34))
                 painter.setPen(QPen(rim, 1.0))
+            elif t.notch_bar_style == "outline":
+                painter.setPen(QPen(QColor(*t.specular_top_rgba), 1.4))
             elif t.is_light:
                 painter.setPen(QPen(QColor(255, 255, 255, 195), 1.0))
             else:

@@ -37,6 +37,91 @@ from .glass import LiquidGlassPanel, build_pill_stylesheet
 from .island import IslandContentWidget, default_capture_dir
 
 
+class _ThemePresetCard(QPushButton):
+    """Visual 4x4 preset card matching 'new inbuild theme design.png' with mini notch bar & accent pill."""
+
+    def __init__(self, theme, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._theme = theme
+        self._active = False
+        self.setFixedHeight(68)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def set_active(self, active: bool) -> None:
+        self._active = active
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        from PySide6.QtCore import QPointF, QRectF
+        from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
+
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        t = self._theme
+        r = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
+
+        # Card surface fill
+        bg = QLinearGradient(r.topLeft(), r.bottomLeft())
+        bg.setColorAt(0.0, QColor(*t.base_rgb))
+        bg.setColorAt(1.0, QColor(*t.secondary_rgb))
+        p.setBrush(bg)
+        border_col = QColor(t.accent_hex) if self._active else QColor(*t.specular_top_rgba)
+        border_w = 2.0 if self._active else 1.0
+        p.setPen(QPen(border_col, border_w))
+        p.drawRoundedRect(r, 10.0, 10.0)
+
+        # Subtle dot-matrix texture for DOT MATRIX preset
+        if t.notch_bar_style == "dot_matrix":
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 38))
+            yy = r.top() + 6.0
+            while yy < r.bottom() - 4.0:
+                xx = r.left() + 6.0
+                while xx < r.right() - 4.0:
+                    p.drawEllipse(QPointF(xx, yy), 0.75, 0.75)
+                    xx += 6.0
+                yy += 6.0
+
+        # Mini centered top notch silhouette
+        nw = r.width() * 0.44
+        nh = 13.0
+        nr = QRectF(r.center().x() - nw * 0.5, r.top() + 0.5, nw, nh)
+        if t.notch_bar_style == "rainbow":
+            ng = QLinearGradient(nr.topLeft(), nr.topRight())
+            ng.setColorAt(0.0, QColor("#22D3EE"))
+            ng.setColorAt(0.45, QColor("#A855F7"))
+            ng.setColorAt(0.75, QColor("#EC4899"))
+            ng.setColorAt(1.0, QColor("#F97316"))
+            p.setBrush(ng)
+            p.setPen(Qt.PenStyle.NoPen)
+        elif t.notch_bar_style == "aero":
+            ag = QLinearGradient(nr.topLeft(), nr.bottomLeft())
+            ag.setColorAt(0.0, QColor("#7DD3FC"))
+            ag.setColorAt(0.55, QColor("#38BDF8"))
+            ag.setColorAt(1.0, QColor("#E0F2FE"))
+            p.setBrush(ag)
+            p.setPen(QPen(QColor("#0284C7"), 0.8))
+        elif t.notch_bar_style == "outline":
+            p.setBrush(QColor(*t.base_rgb))
+            p.setPen(QPen(QColor(*t.specular_top_rgba), 1.2))
+        else:
+            p.setBrush(QColor(t.bot_visor_hex))
+            p.setPen(QPen(QColor(255, 255, 255, 36 if not t.is_light else 60), 0.8))
+        p.drawRoundedRect(nr, 4.0, 4.0)
+
+        # Theme title in preset's distinct typography
+        fam = t.font_family or "Segoe UI Variable Text"
+        f = QFont(fam, 9, QFont.Weight.Bold)
+        p.setFont(f)
+        p.setPen(QColor(t.text_primary))
+        p.drawText(QRectF(r.left() + 9, r.bottom() - 30, r.width() - 18, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, t.name)
+
+        # Signature horizontal accent pill bar at bottom-left
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(t.accent_hex))
+        p.drawRoundedRect(QRectF(r.left() + 9, r.bottom() - 11, 20.0, 4.0), 2.0, 2.0)
+
+
 class SidebarNavButton(QPushButton):
     """Refined monochrome OLED sidebar nav item with vector icon & active right dot."""
 
@@ -419,6 +504,22 @@ class SettingsWindow(QWidget):
         lay.addWidget(SettingRow("Music visualizer", "Animation style shown while media plays", self.seg_viz))
 
         lay.addWidget(self._divider())
+
+        # ── 16 Visual Design Preset Cards (matching "new inbuild theme design.png") ──
+        dh = QLabel("DESIGN PRESETS")
+        dh.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
+        dh.setStyleSheet("color: #7A8294; letter-spacing: 0.9px; margin-top: 6px;")
+        lay.addWidget(dh)
+        design_grid = QGridLayout()
+        design_grid.setSpacing(8)
+        self._design_cards: dict[str, QPushButton] = {}
+        design_items = [t for t in THEMES.values() if t.category == "Design"]
+        for i, t in enumerate(design_items):
+            card = _ThemePresetCard(t)
+            card.clicked.connect(lambda _c=False, tid=t.id: self._pick_theme(tid))
+            self._design_cards[t.id] = card
+            design_grid.addWidget(card, i // 4, i % 4)
+        lay.addLayout(design_grid)
 
         for cat, heading in (("Classic", "CLASSIC SURFACES"), ("Scenic", "SCENIC LANDSCAPE THEMES"), ("Gaming", "GAMING & RGB THEMES")):
             h = QLabel(heading)
@@ -874,6 +975,9 @@ class SettingsWindow(QWidget):
         self.glass.apply_style(theme_id=s.theme, opacity=0.96, pure_oled=(s.theme == "obsidian"))
         self.glass.set_background_image(self._resolve_bg_path(s))
         self.preview_banner.sync_settings(s)
+        if hasattr(self, "_design_cards"):
+            for tid, card in self._design_cards.items():
+                card.set_active(tid == s.theme)
         for bot in (self.brand_nimo, self.preview_nimo):
             bot.apply_settings(s.theme, s.companion_mood, s.companion_sleeping, s.companion_follow_cursor, s.companion_react_music)
 

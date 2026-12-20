@@ -32,6 +32,7 @@ from ..services.discord_svc import DiscordService, DiscordState
 from ..services.media import MediaService
 from ..services.monitor import SystemMonitorService
 from ..services.privacy import get_privacy_status
+from ..services.wallpaper import apply_static_wallpaper
 from .companion import NimoBotWidget
 from .controls import ToggleSwitch, VectorIconButton, draw_vector_icon
 from .glass import LiquidGlassPanel, build_pill_stylesheet
@@ -165,12 +166,14 @@ class MusicVisualizer(QWidget):
         super().__init__(parent)
         self.setFixedSize(width, height)
         self._bars = [0.35, 0.85, 0.50, 0.90, 0.42]
+        self._targets = [0.35, 0.85, 0.50, 0.90, 0.42]
         self._phase = 0.0
         self._theme = "bars"
         self._color = QColor("#FFFFFF")
         self._active = False
+        self._tick_n = 0
         self._timer = QTimer(self)
-        self._timer.setInterval(75)
+        self._timer.setInterval(33)  # Smooth 30 FPS interpolated bars
         self._timer.timeout.connect(self._step)
         self._timer.start()
 
@@ -185,8 +188,11 @@ class MusicVisualizer(QWidget):
     def _step(self) -> None:
         if not self._active:
             return
-        self._phase += 0.42
-        self._bars = [random.uniform(0.22, 1.0) for _ in range(5)]
+        self._phase += 0.22
+        self._tick_n += 1
+        if self._tick_n % 4 == 0:
+            self._targets = [random.uniform(0.20, 1.0) for _ in range(5)]
+        self._bars = [b + (t - b) * 0.28 for b, t in zip(self._bars, self._targets)]
         self.update()
 
     def paintEvent(self, _e) -> None:
@@ -499,7 +505,7 @@ class IslandContentWidget(QWidget):
         self.tab_buttons: list[VectorIconButton] = []
         for idx, (icon_name, tip) in enumerate((
             ("music", "Media Player"),
-            ("sliders", "Quick Controls"),
+            ("wallpaper", "Volume & Wallpapers"),
             ("clipboard", "Clipboard History"),
             ("camera", "Screenshot & Recording"),
             ("discord", "Discord Voice"),
@@ -577,11 +583,11 @@ class IslandContentWidget(QWidget):
         row = QHBoxLayout()
         row.setSpacing(14)
 
-        self.exp_cover = AlbumArtTile(size=58, radius=13.0)
+        self.exp_cover = AlbumArtTile(size=70, radius=14.0)
         row.addWidget(self.exp_cover)
 
         meta = QVBoxLayout()
-        meta.setSpacing(2)
+        meta.setSpacing(3)
         src_row = QHBoxLayout()
         self.m_source = QLabel("MEDIA")
         self.m_source.setProperty("role", "accent")
@@ -594,21 +600,21 @@ class IslandContentWidget(QWidget):
         meta.addLayout(src_row)
 
         self.m_title = ElidedLabel("Nothing playing")
-        self.m_title.setFont(QFont("Segoe UI Variable Text", 11, QFont.Weight.DemiBold))
+        self.m_title.setFont(QFont("Segoe UI Variable Display", 12, QFont.Weight.Bold))
         self.m_artist = ElidedLabel("Play Spotify, YouTube or any media app")
-        self.m_artist.setProperty("role", "muted")
-        self.m_artist.setFont(QFont("Segoe UI Variable Text", 9))
+        self.m_artist.setProperty("role", "accent")
+        self.m_artist.setFont(QFont("Segoe UI Variable Text", 9, QFont.Weight.DemiBold))
         meta.addWidget(self.m_title)
         meta.addWidget(self.m_artist)
         row.addLayout(meta, 1)
 
         ctrl = QHBoxLayout()
         ctrl.setSpacing(6)
-        b_prev = VectorIconButton("prev", size=32, icon_size=15, color="#FFFFFF")
+        b_prev = VectorIconButton("prev", size=30, icon_size=14, color="#FFFFFF")
         b_prev.clicked.connect(self.media.prev_track)
-        self.b_play = VectorIconButton("play", size=40, icon_size=18, color="#0B0D12", fill_bg="#F2F4F8", hover_bg="#FFFFFF", radius=20)
+        self.b_play = VectorIconButton("play", size=44, icon_size=19, color="#0B0D12", fill_bg="#F2F4F8", hover_bg="#FFFFFF", radius=22)
         self.b_play.clicked.connect(self.media.toggle_play_pause)
-        b_next = VectorIconButton("next", size=32, icon_size=15, color="#FFFFFF")
+        b_next = VectorIconButton("next", size=30, icon_size=14, color="#FFFFFF")
         b_next.clicked.connect(self.media.next_track)
         for b in (b_prev, self.b_play, b_next):
             ctrl.addWidget(b)
@@ -628,7 +634,7 @@ class IslandContentWidget(QWidget):
         b_vd = VectorIconButton("minus", size=18, icon_size=11, color="#B0B7C5")
         b_vd.clicked.connect(lambda: self.monitor.step_volume(-4))
         bot.addWidget(b_vd)
-        self.vol_lbl = QLabel("65%"); self.vol_lbl.setProperty("role", "muted"); self.vol_lbl.setFont(QFont("Segoe UI Variable Text", 8))
+        self.vol_lbl = QLabel("58%"); self.vol_lbl.setProperty("role", "muted"); self.vol_lbl.setFont(QFont("Segoe UI Variable Text", 8))
         bot.addWidget(self.vol_lbl)
         b_vu = VectorIconButton("plus", size=18, icon_size=11, color="#B0B7C5")
         b_vu.clicked.connect(lambda: self.monitor.step_volume(4))
@@ -648,74 +654,146 @@ class IslandContentWidget(QWidget):
         col.addLayout(bot)
         return w
 
+    def _wallpaper_dirs(self) -> tuple[Path | None, Path | None]:
+        import sys
+        roots = []
+        if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+            roots.append(Path(sys._MEIPASS) / "assets" / "wallpapers")
+        roots.append(Path(__file__).resolve().parent.parent.parent / "assets" / "wallpapers")
+        for r in roots:
+            if r.exists():
+                return r, r / "thumbs"
+        return None, None
+
+    def _apply_static_wp(self, path: str) -> None:
+        ok, msg = apply_static_wallpaper(path)
+        if ok:
+            # Disable video wallpaper so the selected static wallpaper shows immediately
+            if self._settings.live_wallpaper_enabled:
+                self._settings.live_wallpaper_enabled = False
+                self.db.save_settings(self._settings)
+                self.settings_changed.emit(self._settings)
+            self.show_toast("Wallpaper updated!")
+        else:
+            self.show_toast(msg[:22])
+
+    def _choose_custom_static_wp(self) -> None:
+        p, _ = QFileDialog.getOpenFileName(
+            self, "Choose Desktop Wallpaper", "", "Images (*.png *.jpg *.jpeg *.webp *.bmp)"
+        )
+        if p:
+            self._apply_static_wp(p)
+
     def _page_quick_controls(self) -> QWidget:
-        """NotchPixel-inspired quick toggles, volume slider & app launchers inside the notch."""
+        """Wallpaper Slide Reference: real Windows Master Volume card + 16-wallpaper 1-click scroll strip."""
         w = QWidget()
         col = QVBoxLayout(w)
-        col.setContentsMargins(6, 4, 6, 2)
-        col.setSpacing(8)
+        col.setContentsMargins(6, 2, 6, 0)
+        col.setSpacing(6)
 
-        vr = QHBoxLayout()
-        vi = VectorIconButton("volume", size=22, icon_size=14, color="#E5E7EB")
+        # Card 1: Real Windows Master Volume slider
+        vc = QFrame()
+        vc.setObjectName("QcVolCard")
+        vc.setStyleSheet("QFrame#QcVolCard { background: rgba(255,255,255,10); border: 1px solid rgba(255,255,255,16); border-radius: 12px; }")
+        vr = QHBoxLayout(vc)
+        vr.setContentsMargins(10, 6, 10, 6)
+        vr.setSpacing(8)
+        vi = VectorIconButton("volume", size=20, icon_size=14, color="#E5E7EB")
         vi.clicked.connect(self.monitor.toggle_mute)
+        vlbl = QLabel("Volume")
+        vlbl.setFont(QFont("Segoe UI Variable Text", 9, QFont.Weight.DemiBold))
+        vlbl.setStyleSheet("border: none; background: transparent;")
         self.qc_vol_sl = QSlider(Qt.Orientation.Horizontal)
         self.qc_vol_sl.setRange(0, 100)
-        self.qc_vol_sl.setValue(60)
-        self.qc_vol_sl.valueChanged.connect(lambda v: self.qc_vol_lbl.setText(f"{v}%"))
-        self.qc_vol_lbl = QLabel("60%")
+        cur_v = int(getattr(getattr(self.monitor, "latest", None), "volume_percent", 58))
+        self.qc_vol_sl.setValue(cur_v)
+        self.qc_vol_sl.valueChanged.connect(self._on_qc_vol_changed)
+        self.qc_vol_lbl = QLabel(f"{cur_v}%")
         self.qc_vol_lbl.setFixedWidth(34)
+        self.qc_vol_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.qc_vol_lbl.setProperty("role", "muted")
         self.qc_vol_lbl.setFont(QFont("Consolas", 8))
+        self.qc_vol_lbl.setStyleSheet("border: none; background: transparent;")
         vr.addWidget(vi)
+        vr.addWidget(vlbl)
         vr.addWidget(self.qc_vol_sl, 1)
         vr.addWidget(self.qc_vol_lbl)
-        col.addLayout(vr)
+        col.addWidget(vc)
 
-        toggles = QHBoxLayout()
-        toggles.setSpacing(6)
-        for label, target in (
-            ("Wi-Fi", "ms-settings:network-wifi"),
-            ("Bluetooth", "ms-settings:bluetooth"),
-            ("Night Light", "ms-settings:nightlight"),
-            ("Mute", "__mute__"),
-            ("Display", "ms-settings:display"),
-        ):
-            b = QPushButton(label)
-            b.setFixedHeight(30)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setStyleSheet("padding: 2px 10px; font-size: 10px; border-radius: 9px;")
-            if target == "__mute__":
-                b.clicked.connect(self.monitor.toggle_mute)
-            else:
-                b.clicked.connect(lambda _c=False, u=target: win32.launch_target(u))
-            toggles.addWidget(b, 1)
-        col.addLayout(toggles)
+        # Card 2: Horizontal scroll of 16 static wallpapers (single click applies!)
+        wc = QFrame()
+        wc.setObjectName("QcWpCard")
+        wc.setStyleSheet("QFrame#QcWpCard { background: rgba(255,255,255,10); border: 1px solid rgba(255,255,255,16); border-radius: 12px; }")
+        wcl = QVBoxLayout(wc)
+        wcl.setContentsMargins(10, 6, 10, 6)
+        wcl.setSpacing(4)
 
-        apps = QHBoxLayout()
-        apps.setSpacing(6)
-        for name, cmd in (
-            ("Explorer", "explorer.exe"),
-            ("Notepad", "notepad.exe"),
-            ("Calc", "calc.exe"),
-            ("Paint", "mspaint.exe"),
-            ("Snip", "__snip__"),
-            ("Task Mgr", "taskmgr.exe"),
-        ):
-            b = QPushButton(name)
-            b.setFixedHeight(32)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setStyleSheet(
-                "background: rgba(255,255,255,14); border: 1px solid rgba(255,255,255,22); "
-                "border-radius: 10px; font-size: 10px; font-weight: 600; padding: 2px 8px;"
-            )
-            if cmd == "__snip__":
-                b.clicked.connect(lambda: (win32.send_hotkey("win+shift+s"), self.show_toast("Snipping Tool")))
-            else:
-                b.clicked.connect(lambda _c=False, c=cmd: win32.launch_target(c))
-            apps.addWidget(b, 1)
-        col.addLayout(apps)
-        col.addStretch(1)
+        hdr = QHBoxLayout()
+        ht = QLabel("Wallpaper")
+        ht.setFont(QFont("Segoe UI Variable Text", 9, QFont.Weight.DemiBold))
+        ht.setStyleSheet("border: none; background: transparent;")
+        b_choose = QPushButton("Choose image...")
+        b_choose.setCursor(Qt.CursorShape.PointingHandCursor)
+        b_choose.setStyleSheet("padding: 1px 8px; font-size: 9px; border-radius: 7px;")
+        b_choose.clicked.connect(self._choose_custom_static_wp)
+        hdr.addWidget(ht)
+        hdr.addStretch(1)
+        hdr.addWidget(b_choose)
+        wcl.addLayout(hdr)
+
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setFixedHeight(58)
+        sc.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        sc.setFrameShape(QFrame.Shape.NoFrame)
+        sc.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollBar:horizontal { height: 3px; background: transparent; }"
+            "QScrollBar::handle:horizontal { background: rgba(255,255,255,75); border-radius: 1px; }"
+            "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0px; }"
+        )
+        strip_w = QWidget()
+        strip_w.setStyleSheet("background: transparent;")
+        slay = QHBoxLayout(strip_w)
+        slay.setContentsMargins(0, 0, 0, 2)
+        slay.setSpacing(6)
+
+        wp_dir, th_dir = self._wallpaper_dirs()
+        files = sorted(wp_dir.glob("*.jpg")) if wp_dir else []
+        if not files:
+            empty = QLabel("No wallpapers found in assets/wallpapers")
+            empty.setProperty("role", "muted")
+            slay.addWidget(empty)
+        else:
+            for fp in files:
+                tp = (th_dir / fp.name) if (th_dir and (th_dir / fp.name).exists()) else fp
+                btn = QPushButton()
+                btn.setFixedSize(82, 46)
+                btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                btn.setToolTip(f"Click to apply {fp.stem}")
+                pm = QPixmap(str(tp))
+                if not pm.isNull():
+                    from PySide6.QtGui import QIcon
+                    btn.setIcon(QIcon(pm))
+                    btn.setIconSize(btn.size())
+                btn.setStyleSheet(
+                    "QPushButton { padding: 0; border-radius: 7px; border: 1px solid rgba(255,255,255,34); background: #0B0D12; }"
+                    "QPushButton:hover { border: 1.5px solid #FFFFFF; }"
+                )
+                btn.clicked.connect(lambda _c=False, p=str(fp): self._apply_static_wp(p))
+                slay.addWidget(btn)
+        slay.addStretch(1)
+        sc.viewport().setStyleSheet("background: transparent;")
+        sc.setWidget(strip_w)
+        wcl.addWidget(sc)
+        col.addWidget(wc, 1)
         return w
+
+    def _on_qc_vol_changed(self, v: int) -> None:
+        self.qc_vol_lbl.setText(f"{v}%")
+        if hasattr(self.monitor, "set_volume"):
+            self.monitor.set_volume(v)
 
     def _page_clipboard(self) -> QWidget:
         """NotchPixel-inspired clipboard history with pinned snippets & 1-click re-copy."""
@@ -794,65 +872,65 @@ class IslandContentWidget(QWidget):
             )
 
     def _page_capture(self) -> QWidget:
-        """Simple native Windows Screenshot & Screen Recording with custom save directory (no OBS)."""
+        """NotchPixel Ref 2: Screenshot/Snip/Record row + 2x3 quick app grid."""
         w = QWidget()
         col = QVBoxLayout(w)
-        col.setContentsMargins(8, 6, 8, 4)
-        col.setSpacing(10)
-
-        top = QHBoxLayout()
-        tag = QLabel("CAPTURE")
-        tag.setProperty("role", "accent")
-        tag.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
-        self.cap_dir_lbl = ElidedLabel(str(self._get_capture_dir()))
-        self.cap_dir_lbl.setProperty("role", "muted")
-        self.cap_dir_lbl.setFont(QFont("Segoe UI Variable Text", 8))
-        top.addWidget(tag)
-        top.addStretch(1)
-        top.addWidget(self.cap_dir_lbl)
-        col.addLayout(top)
+        col.setContentsMargins(6, 2, 6, 0)
+        col.setSpacing(6)
 
         btns = QHBoxLayout()
-        btns.setSpacing(8)
-
+        btns.setSpacing(6)
         b_shot = QPushButton("Screenshot")
-        b_shot.setFixedHeight(42)
+        b_shot.setFixedHeight(30)
         b_shot.setCursor(Qt.CursorShape.PointingHandCursor)
-        b_shot.setStyleSheet("background: #F2F4F8; color: #0B0D12; border-radius: 12px; font-weight: 700; border: none;")
+        b_shot.setStyleSheet("background: #F2F4F8; color: #0B0D12; border-radius: 9px; font-weight: 700; font-size: 10px; border: none;")
         b_shot.clicked.connect(self._take_screenshot)
-        btns.addWidget(b_shot, 1)
-
-        b_snip = QPushButton("Snip Area")
-        b_snip.setFixedHeight(42)
+        b_snip = QPushButton("Snip")
+        b_snip.setFixedHeight(30)
         b_snip.setCursor(Qt.CursorShape.PointingHandCursor)
-        b_snip.setStyleSheet("background: rgba(255,255,255,16); border: 1px solid rgba(255,255,255,26); border-radius: 12px; font-weight: 600;")
+        b_snip.setStyleSheet("background: rgba(255,255,255,16); border: 1px solid rgba(255,255,255,24); border-radius: 9px; font-weight: 600; font-size: 10px;")
         b_snip.clicked.connect(lambda: (win32.send_hotkey("win+shift+s"), self.show_toast("Snipping Tool")))
-        btns.addWidget(b_snip, 1)
-
-        b_rec = QPushButton("Record Screen")
-        b_rec.setFixedHeight(42)
+        b_rec = QPushButton("● Record")
+        b_rec.setFixedHeight(30)
         b_rec.setCursor(Qt.CursorShape.PointingHandCursor)
-        b_rec.setStyleSheet("background: rgba(255,255,255,16); border: 1px solid rgba(255,255,255,26); border-radius: 12px; font-weight: 600;")
+        b_rec.setStyleSheet("background: rgba(255,255,255,16); border: 1px solid rgba(255,255,255,24); border-radius: 9px; font-weight: 600; font-size: 10px; color: #FB7185;")
         b_rec.clicked.connect(lambda: (win32.send_hotkey("win+alt+r"), self.show_toast("Recording toggled")))
-        btns.addWidget(b_rec, 1)
+        for b in (b_shot, b_snip, b_rec):
+            btns.addWidget(b, 1)
         col.addLayout(btns)
 
-        bot = QHBoxLayout()
-        b_open = QPushButton("Open Folder")
-        b_open.setStyleSheet("padding: 5px 12px; font-size: 10px; border-radius: 9px;")
-        b_open.clicked.connect(self._open_capture_dir)
-        b_pick = QPushButton("Change Folder")
-        b_pick.setStyleSheet("padding: 5px 12px; font-size: 10px; border-radius: 9px;")
-        b_pick.clicked.connect(self._pick_capture_dir)
-        bot.addWidget(b_open)
-        bot.addWidget(b_pick)
-        bot.addStretch(1)
-        hint = ElidedLabel("Win+Shift+S · Win+Alt+R")
-        hint.setProperty("role", "muted")
-        hint.setFont(QFont("Segoe UI Variable Text", 8))
-        bot.addWidget(hint, 1)
-        col.addLayout(bot)
-        col.addStretch(1)
+        from PySide6.QtWidgets import QGridLayout
+        grid = QGridLayout()
+        grid.setSpacing(6)
+        app_defs = [
+            ("Explorer", "explorer.exe"),
+            ("Notepad", "notepad.exe"),
+            ("Calculator", "calc.exe"),
+            ("Paint", "mspaint.exe"),
+            ("Snipping Tool", "__snip__"),
+            ("Captures Folder", "__dir__"),
+        ]
+        for i, (name, cmd) in enumerate(app_defs):
+            b = QPushButton(name)
+            b.setFixedHeight(32)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setStyleSheet(
+                "background: rgba(255,255,255,12); border: 1px solid rgba(255,255,255,20); "
+                "border-radius: 10px; font-size: 10px; font-weight: 600;"
+            )
+            if cmd == "__snip__":
+                b.clicked.connect(lambda: (win32.send_hotkey("win+shift+s"), self.show_toast("Snipping Tool")))
+            elif cmd == "__dir__":
+                b.clicked.connect(self._open_capture_dir)
+            else:
+                b.clicked.connect(lambda _c=False, c=cmd: win32.launch_target(c))
+            grid.addWidget(b, i // 3, i % 3)
+        col.addLayout(grid)
+
+        self.cap_dir_lbl = ElidedLabel(str(self._get_capture_dir()))
+        self.cap_dir_lbl.setProperty("role", "muted")
+        self.cap_dir_lbl.setFont(QFont("Segoe UI Variable Text", 7))
+        col.addWidget(self.cap_dir_lbl)
         return w
 
     def _page_discord(self) -> QWidget:
@@ -1234,7 +1312,11 @@ class IslandWindow(QWidget):
         self._settings = db.load_settings()
         self._expanded = False
         self._pinned = False
-        self._anim: QPropertyAnimation | None = None
+        self._anim_progress = 0.0
+        self._anim_target = 0.0
+        self._anim_timer = QTimer(self)
+        self._anim_timer.setInterval(16)  # True 60 FPS smooth downward unfurl!
+        self._anim_timer.timeout.connect(self._step_anim)
 
         self.setWindowTitle("NIMODOT Island")
         self.setWindowFlags(
@@ -1246,14 +1328,13 @@ class IslandWindow(QWidget):
         self.setAcceptDrops(True)
         self.setMinimumSize(0, 0)
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        # No outer layout manager so content animates smoothly inside fixed DWM canvas (zero flicker!)
         self.content = IslandContentWidget(db, monitor, media, discord=discord, clipboard=clipboard)
+        self.content.setParent(self)
         self.content.open_settings_requested.connect(self.open_settings_requested.emit)
         self.content.collapse_requested.connect(self._force_collapse)
         self.content.settings_changed.connect(self.settings_changed.emit)
         self.content.petted.connect(self.petted.emit)
-        lay.addWidget(self.content)
 
         self._collapse_timer = QTimer(self)
         self._collapse_timer.setSingleShot(True)
@@ -1261,7 +1342,9 @@ class IslandWindow(QWidget):
         self._collapse_timer.timeout.connect(self._maybe_collapse)
 
         self.apply_settings(self._settings)
-        self.setGeometry(self._target_rect(False))
+        r0 = self._target_rect(False)
+        self.setGeometry(r0)
+        self.content.setGeometry(0, 0, r0.width(), r0.height())
 
     def _target_rect(self, expanded: bool) -> QRect:
         sx, sy, sw, _sh = win32.get_screen_geometry()
@@ -1286,7 +1369,10 @@ class IslandWindow(QWidget):
         self._settings = s
         self.setVisible(s.island_enabled)
         self.content.apply_settings(s)
-        self.setGeometry(self._target_rect(self._expanded))
+        if not self._anim_timer.isActive():
+            tr = self._target_rect(self._expanded)
+            self.setGeometry(tr)
+            self.content.setGeometry(0, 0, tr.width(), tr.height())
 
     def update_telemetry(self, snap: SystemTelemetry) -> None:
         self.content.update_telemetry(snap)
@@ -1307,21 +1393,54 @@ class IslandWindow(QWidget):
         if self._expanded == expand:
             return
         self._expanded = expand
-        self.content.set_expanded_ui(expand)
-        target = self._target_rect(expand)
-        if self._anim is not None:
-            self._anim.stop()
+        self._anim_target = 1.0 if expand else 0.0
+        exp_rect = self._target_rect(True)
+
         if not self._settings.enable_animations:
-            self.setGeometry(target)
+            self._anim_timer.stop()
+            self._anim_progress = self._anim_target
+            self.content.set_expanded_ui(expand)
+            tr = self._target_rect(expand)
+            self.setGeometry(tr)
+            self.content.setGeometry(0, 0, tr.width(), tr.height())
             return
-        self._anim = QPropertyAnimation(self, b"geometry", self)
-        self._anim.setDuration(260 if expand else 200)
-        self._anim.setStartValue(self.geometry())
-        self._anim.setEndValue(target)
-        # OutCubic keeps flush top-edge notches anchored exactly at y=0 with zero overshoot drift!
-        self._anim.setEasingCurve(QEasingCurve(QEasingCurve.Type.OutCubic))
-        self._anim.finished.connect(lambda: self.setGeometry(self._target_rect(self._expanded)))
-        self._anim.start()
+
+        # Pre-allocate top-level window ONCE so DWM never reallocates backing store per frame!
+        if self.geometry() != exp_rect:
+            self.setGeometry(exp_rect)
+        if expand:
+            self.content.set_expanded_ui(True)
+        self._apply_anim_frame()
+        if not self._anim_timer.isActive():
+            self._anim_timer.start()
+
+    def _apply_anim_frame(self) -> None:
+        cr = self._target_rect(False)
+        er = self._target_rect(True)
+        t = max(0.0, min(1.0, self._anim_progress))
+        # Smooth OutQuart downward curtain glide
+        inv = 1.0 - t
+        eased_h = 1.0 - inv * inv * inv * inv
+        eased_w = 1.0 - (1.0 - min(1.0, t * 1.45)) ** 3
+        cw = int(round(cr.width() + (er.width() - cr.width()) * eased_w))
+        ch = int(round(cr.height() + (er.height() - cr.height()) * eased_h))
+        cx = (er.width() - cw) // 2
+        self.content.setGeometry(cx, 0, cw, ch)
+
+    def _step_anim(self) -> None:
+        step = 0.072 if self._anim_target > self._anim_progress else 0.095
+        if self._anim_target > self._anim_progress:
+            self._anim_progress = min(1.0, self._anim_progress + step)
+        else:
+            self._anim_progress = max(0.0, self._anim_progress - step)
+        self._apply_anim_frame()
+        if self._anim_progress == self._anim_target:
+            self._anim_timer.stop()
+            if not self._expanded:
+                self.content.set_expanded_ui(False)
+                cr = self._target_rect(False)
+                self.setGeometry(cr)
+                self.content.setGeometry(0, 0, cr.width(), cr.height())
 
     def wheelEvent(self, e) -> None:
         if self._expanded:
@@ -1387,4 +1506,6 @@ class IslandWindow(QWidget):
     def showEvent(self, e) -> None:
         super().showEvent(e)
         win32.set_tool_window(int(self.winId()), no_activate=True)
-        self.setGeometry(self._target_rect(self._expanded))
+        tr = self._target_rect(self._expanded)
+        self.setGeometry(tr)
+        self.content.setGeometry(0, 0, tr.width(), tr.height())

@@ -69,6 +69,30 @@ HWND_BOTTOM = 1
 
 MAX_WALLPAPER_BYTES = 50 * 1024 * 1024  # 50 MB hard cap for RAM-friendly playback
 SUPPORTED_EXTS = (".mp4", ".webm", ".mkv", ".mov")
+SPI_SETDESKWALLPAPER = 20
+SPIF_UPDATEINIFILE = 0x01
+SPIF_SENDWININICHANGE = 0x02
+
+
+def apply_static_wallpaper(path: str) -> tuple[bool, str]:
+    """Sets the real Windows desktop wallpaper in 1 click."""
+    p = Path(path)
+    if not p.exists() or not p.is_file():
+        return False, "Wallpaper image not found."
+    try:
+        user32.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT, wintypes.LPCWSTR, wintypes.UINT]
+        user32.SystemParametersInfoW.restype = wintypes.BOOL
+        ok = bool(
+            user32.SystemParametersInfoW(
+                SPI_SETDESKWALLPAPER,
+                0,
+                str(p.resolve()),
+                SPIF_UPDATEINIFILE | SPIF_SENDWININICHANGE,
+            )
+        )
+        return (True, f"Wallpaper applied: {p.name}") if ok else (False, "Windows rejected wallpaper change.")
+    except Exception as exc:
+        return False, str(exc)
 
 
 def validate_mp4_wallpaper(path: str) -> tuple[bool, str]:

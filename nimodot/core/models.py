@@ -20,6 +20,22 @@ ThemeId = Literal[
     "pastel_horizon",
     "venu_sapphire",
     "notchify_oled",
+    "classic",
+    "instrument",
+    "frosted_glass",
+    "neon",
+    "paper",
+    "terminal",
+    "brutalist",
+    "aurora_prism",
+    "prism_glass",
+    "material",
+    "mica",
+    "dot_matrix",
+    "hardware",
+    "frutiger_aero",
+    "retro_98",
+    "pocket",
 ]
 
 IslandStyle = Literal["floating_pill", "edge_notch", "glass_dock", "compact_bar"]

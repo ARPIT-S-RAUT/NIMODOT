@@ -222,20 +222,22 @@ def _find_bundled_tap_dll() -> Path | None:
 
 
 def _stage_tap_dll() -> Path | None:
-    """Copy TAP DLL into %AppData%/NIMODOT so explorer.exe never locks PyInstaller's _MEI temp dir."""
+    """Copy TAP DLL with a content-hash filename so locked older DLLs never block upgrades."""
+    import hashlib
+
     src = _find_bundled_tap_dll()
     if src is None:
         return None
     appdata = Path(os.environ.get("APPDATA", str(Path.home()))) / "NIMODOT"
     appdata.mkdir(parents=True, exist_ok=True)
-    dst = appdata / "NimodotTaskbarTAP.dll"
     try:
+        digest = hashlib.sha256(src.read_bytes()).hexdigest()[:8]
+        dst = appdata / f"NimodotTaskbarTAP_{digest}.dll"
         if not dst.exists() or dst.stat().st_size != src.stat().st_size:
             shutil.copy2(src, dst)
         return dst
     except PermissionError:
-        # Already loaded in explorer.exe — reuse existing staged copy
-        return dst if dst.exists() else src
+        return dst if "dst" in locals() and dst.exists() else src
     except Exception:
         return src
 
