@@ -115,9 +115,12 @@ jobs:
             3. Hover or click the top **Dynamic Island** pill to expand it, drag desktop widgets anywhere, or double-click the **Nimo** tray icon for **Settings**
 
             ### Highlights
-            - **Windows 11 XAML Taskbar Hook (`NimodotTaskbarTAP.dll`)** — real TranslucentTB-style `Taskbar.TaskbarFrame` (`BackgroundFill` / `BackgroundStroke`) styling via `InitializeXamlDiagnosticsEx` + shared-memory IPC, paired with Win32 accent backdrop (`Clear`, `Acrylic`, `Blur`, `Opaque`, `Normal`) and live engine status in Settings
-            - **Rebuilt Live Wallpaper Engine (`QVideoSink` + `QPainter`)** — replaces `QVideoWidget` with a `WS_EX_LAYERED` (`alpha=255`) `Progman` child canvas placed directly between `SHELLDLL_DefView` and `WorkerW` for Windows 11 24H2/25H2 (`build 26100+`) and Windows 10, supports `.mp4` / `.webm` / `.mkv` / `.mov` up to 50 MB, and displays real playback/error status
-            - **Liquid Glass Dynamic Island / Concave Notch**, peeking **Nimo** bot, real GSMTC media sync with cover-color glow & 5 visualizer themes, **Capture** shortcuts, **Gaming FPS HUD**, **7 OLED widgets**, and **FastAPI + SQLite** backend
+            - **Expanded Notch Fix + Makeover** — fixed off-center stretching on long YouTube/media titles (`ElidedLabel` + `OutCubic` flush `y=0` anchoring), added **4 notch styles** (`Notch`, `Pill`, `Glass`, `Slim`), **3 sizes** (`Compact`, `Standard`, `Wide`), **mouse-wheel tab switching**, **pagination dots**, and `Esc` collapse
+            - **15 Themes + Scenic Hub Backdrops** — added **Dusk Peaks**, **Crimson Ridge**, **Pastel Horizon** (bundled landscapes behind Settings Hub), **Venu Sapphire**, and **Notchify OLED**
+            - **New Notch Tabs & Privacy Dots** — **Quick Controls** (volume slider, Wi-Fi/Bluetooth/Night Light/Mute/Display, quick app tiles), **Clipboard History** (pin/copy/clear), and live **green camera / orange mic privacy dots**
+            - **Nimo Bot Upgrades** — bounces with floating `♪` notes while music plays, and equips glowing **over-ear headphones + mini wireless gaming controller** in Game Mode
+            - **Start Menu, Control Center & Tray Overflow Styling** — extended `NimodotTaskbarTAP.dll` to hook `explorer.exe`, `StartMenuExperienceHost.exe`, `ShellExperienceHost.exe`, and `TopLevelWindowForOverflowXamlIsland` with independent toggles and **media cover-color syncing**
+            - **Live Wallpaper (`QVideoSink` + layered `Progman`)**, real GSMTC media sync, **5 visualizer themes**, **Capture** shortcuts, **Gaming FPS HUD**, **7 OLED widgets**, and **FastAPI + SQLite** backend
 
             ### Integrity
             - **SHA-256:** `${{ steps.build.outputs.sha256 }}`
