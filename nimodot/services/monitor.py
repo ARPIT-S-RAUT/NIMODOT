@@ -1,13 +1,14 @@
 """System, GPU, and Gaming FPS / frame-time telemetry service."""
 from __future__ import annotations
 
-import mmap
+import ctypes
 import os
 import shutil
 import struct
 import subprocess
 import threading
 import time
+from ctypes import wintypes
 
 import psutil
 from PySide6.QtCore import QObject, QTimer
@@ -15,37 +16,161 @@ from PySide6.QtCore import QObject, QTimer
 from ..core.models import SystemTelemetry
 from . import audio, win32
 
+_kernel32 = ctypes.windll.kernel32
+_user32 = ctypes.windll.user32
+_dwmapi = ctypes.windll.dwmapi
 
-def _read_rtss_fps() -> float | None:
-    """Reads live game FPS from RivaTuner Statistics Server shared memory if running."""
+_kernel32.OpenFileMappingW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+_kernel32.OpenFileMappingW.restype = ctypes.c_void_p
+_kernel32.MapViewOfFile.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_size_t]
+_kernel32.MapViewOfFile.restype = ctypes.c_void_p
+_kernel32.UnmapViewOfFile.argtypes = [ctypes.c_void_p]
+_kernel32.UnmapViewOfFile.restype = wintypes.BOOL
+_kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+_kernel32.CloseHandle.restype = wintypes.BOOL
+_kernel32.GetTickCount.restype = wintypes.DWORD
+_user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+_user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+FILE_MAP_READ = 0x0004
+
+
+class _UNSIGNED_RATIO(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [("uiNumerator", wintypes.UINT), ("uiDenominator", wintypes.UINT)]
+
+
+class _DWM_TIMING_INFO(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [
+        ("cbSize", wintypes.UINT),
+        ("rateRefresh", _UNSIGNED_RATIO),
+        ("qpcRefreshPeriod", ctypes.c_uint64),
+        ("rateCompose", _UNSIGNED_RATIO),
+        ("qpcVBlank", ctypes.c_uint64),
+        ("cRefresh", ctypes.c_uint64),
+        ("cDXRefresh", wintypes.UINT),
+        ("qpcCompose", ctypes.c_uint64),
+        ("cFrame", ctypes.c_uint64),
+        ("cDXPresent", wintypes.UINT),
+        ("cRefreshFrame", ctypes.c_uint64),
+        ("cFrameSubmitted", ctypes.c_uint64),
+        ("cDXPresentSubmitted", wintypes.UINT),
+        ("cFrameConfirmed", ctypes.c_uint64),
+        ("cDXPresentConfirmed", wintypes.UINT),
+        ("cRefreshConfirmed", ctypes.c_uint64),
+        ("cDXRefreshConfirmed", wintypes.UINT),
+        ("cFramesLate", ctypes.c_uint64),
+        ("cFramesOutstanding", wintypes.UINT),
+        ("cFrameDisplayed", ctypes.c_uint64),
+        ("qpcFrameDisplayed", ctypes.c_uint64),
+        ("cRefreshFrameDisplayed", ctypes.c_uint64),
+        ("cFrameComplete", ctypes.c_uint64),
+        ("qpcFrameComplete", ctypes.c_uint64),
+        ("cFramePending", ctypes.c_uint64),
+        ("qpcFramePending", ctypes.c_uint64),
+        ("cFramesDisplayed", ctypes.c_uint64),
+        ("cFramesComplete", ctypes.c_uint64),
+        ("cFramesPending", ctypes.c_uint64),
+        ("cFramesAvailable", ctypes.c_uint64),
+        ("cFramesDropped", ctypes.c_uint64),
+        ("cFramesMissed", ctypes.c_uint64),
+        ("cRefreshNextDisplayed", ctypes.c_uint64),
+        ("cRefreshNextPresented", ctypes.c_uint64),
+        ("cRefreshesDisplayed", ctypes.c_uint64),
+        ("cRefreshesPresented", ctypes.c_uint64),
+        ("cRefreshStarted", ctypes.c_uint64),
+        ("cPixelsReceived", ctypes.c_uint64),
+        ("cPixelsDrawn", ctypes.c_uint64),
+        ("cBuffersEmpty", ctypes.c_uint64),
+    ]
+
+
+def _get_dwm_frame_count() -> int | None:
     try:
-        with mmap.mmap(-1, 65536, tagname="RTSSSharedMemoryV2", access=mmap.ACCESS_READ) as mm:
-            sig = mm.read(4)
-            if sig != b"RTSS":
-                return None
-            # Header layout: sig(4), ver(4), appEntrySize(4), appArrOffset(4), appArrSize(4)
-            mm.seek(4)
-            _ver, entry_size, arr_offset, arr_count = struct.unpack("<IIII", mm.read(16))
-            if arr_count == 0 or entry_size < 280 or arr_count > 256:
-                return None
-            # Scan active entries for non-zero framerate
-            for idx in range(min(arr_count, 32)):
-                pos = arr_offset + idx * entry_size
-                if pos + 296 > len(mm):
-                    break
-                mm.seek(pos)
-                _pid = struct.unpack("<I", mm.read(4))[0]
-                if _pid == 0:
-                    continue
-                # Offset 272 in RTSS_SHARED_MEMORY_APP_ENTRY holds frames/sec (dwTime0, dwTime1, dwFrames, dwFrameTime)
-                mm.seek(pos + 272)
-                t0, t1, frames, frame_time_us = struct.unpack("<IIII", mm.read(16))
-                if frame_time_us > 0:
-                    return round(1_000_000.0 / frame_time_us, 1)
-                if frames > 0 and t1 > t0:
-                    return round(frames * 1000.0 / (t1 - t0), 1)
+        ti = _DWM_TIMING_INFO()
+        ti.cbSize = ctypes.sizeof(_DWM_TIMING_INFO)
+        if _dwmapi.DwmGetCompositionTimingInfo(None, ctypes.byref(ti)) == 0:
+            return int(ti.cFrame)
+    except Exception:
+        pass
+    return None
+
+
+def _get_foreground_pid() -> int:
+    try:
+        hwnd = _user32.GetForegroundWindow()
+        if not hwnd:
+            return 0
+        pid = wintypes.DWORD(0)
+        _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return int(pid.value)
+    except Exception:
+        return 0
+
+
+def _read_rtss_fps() -> tuple[float, str] | None:
+    """Reads real live game FPS from RTSSSharedMemoryV2 (exact offset 268, foreground PID priority)."""
+    hmap = _kernel32.OpenFileMappingW(FILE_MAP_READ, False, "RTSSSharedMemoryV2")
+    if not hmap:
+        return None
+    view = _kernel32.MapViewOfFile(hmap, FILE_MAP_READ, 0, 0, 0)
+    if not view:
+        _kernel32.CloseHandle(hmap)
+        return None
+    try:
+        sig = ctypes.string_at(view, 4)
+        if sig != b"RTSS":
+            return None
+        _ver, entry_size, arr_offset, arr_count = struct.unpack("<IIII", ctypes.string_at(view + 4, 16))
+        if arr_count == 0 or entry_size < 284 or arr_count > 256:
+            return None
+
+        now_ms = int(_kernel32.GetTickCount()) & 0xFFFFFFFF
+        fg_pid = _get_foreground_pid()
+        best_fg: tuple[float, str] | None = None
+        best_any: tuple[int, float, str] | None = None  # (t1, fps, name)
+
+        for idx in range(arr_count):
+            pos = arr_offset + idx * entry_size
+            entry = ctypes.string_at(view + pos, 284)
+            pid = struct.unpack_from("<I", entry, 0)[0]
+            if pid == 0:
+                continue
+            # Exact RTSS_SHARED_MEMORY_APP_ENTRY offsets:
+            # 0=dwProcessID(4), 4=szName(260), 264=dwFlags(4), 268=dwTime0, 272=dwTime1, 276=dwFrames, 280=dwFrameTime(us)
+            t0, t1, frames, frame_time_us = struct.unpack_from("<IIII", entry, 268)
+            age_ms = (now_ms - t1) & 0xFFFFFFFF
+            if t1 == 0 or age_ms > 2500:
+                continue  # Ignore stale entries from closed/idle games
+
+            fps = 0.0
+            dt_ms = (t1 - t0) & 0xFFFFFFFF
+            if frames > 0 and 0 < dt_ms < 10000:
+                fps = round(frames * 1000.0 / dt_ms, 1)
+            elif frame_time_us > 0:
+                fps = round(1_000_000.0 / frame_time_us, 1)
+
+            if fps <= 0.0 or fps > 2000.0:
+                continue
+
+            raw_name = entry[4:264].split(b"\x00", 1)[0].decode("latin-1", errors="ignore")
+            exe = os.path.basename(raw_name).replace(".exe", "").replace(".EXE", "") or "Game"
+            if pid == fg_pid:
+                best_fg = (fps, f"RTSS · {exe}")
+                break
+            if best_any is None or t1 > best_any[0]:
+                best_any = (t1, fps, f"RTSS · {exe}")
+
+        if best_fg is not None:
+            return best_fg
+        if best_any is not None:
+            return (best_any[1], best_any[2])
     except Exception:
         return None
+    finally:
+        _kernel32.UnmapViewOfFile(view)
+        _kernel32.CloseHandle(hmap)
     return None
 
 
@@ -63,6 +188,8 @@ class SystemMonitorService(QObject):
         self._refresh_hz = win32.get_display_refresh_hz()
         self._last_net = psutil.net_io_counters()
         self._last_net_ts = time.time()
+        self._last_dwm_frame = _get_dwm_frame_count()
+        self._last_dwm_ts = time.monotonic()
         self._sample_count = 0
         self.latest = SystemTelemetry(refresh_hz=self._refresh_hz)
 
@@ -126,22 +253,32 @@ class SystemMonitorService(QObject):
         except Exception:
             pass
 
-        # FPS telemetry: real RTSS hook first, otherwise live display refresh pacing
-        rtss_fps = _read_rtss_fps()
+        # FPS telemetry: real RTSS hook first (exact offset 268), then real DWM frame delta
+        rtss = _read_rtss_fps()
         fullscreen = win32.is_foreground_fullscreen(self._own_pid)
-        if rtss_fps is not None:
-            fps = rtss_fps
-            source = "RTSS"
-        else:
-            self._refresh_hz = win32.get_display_refresh_hz()
-            # Smooth realistic load-aware frame pacing estimate when no injector hook is running
-            load_factor = 1.0
-            if cpu > 88:
-                load_factor = max(0.55, 1.0 - (cpu - 88) * 0.025)
-            fps = round(self._refresh_hz * load_factor, 1)
-            source = "DWM Hz"
+        mono_now = time.monotonic()
+        cur_dwm_frame = _get_dwm_frame_count()
+        dwm_fps: float | None = None
+        if cur_dwm_frame is not None and self._last_dwm_frame is not None:
+            dt_dwm = max(0.1, mono_now - self._last_dwm_ts)
+            df = cur_dwm_frame - self._last_dwm_frame
+            if 0 <= df < 5000:
+                dwm_fps = round(df / dt_dwm, 1)
+        if cur_dwm_frame is not None:
+            self._last_dwm_frame = cur_dwm_frame
+            self._last_dwm_ts = mono_now
 
-        frame_ms = round(1000.0 / max(1.0, fps), 1)
+        self._refresh_hz = win32.get_display_refresh_hz()
+        if rtss is not None:
+            fps, source = rtss
+        elif dwm_fps is not None:
+            fps = min(float(self._refresh_hz), dwm_fps) if dwm_fps > 0 else 0.0
+            source = "DWM (start RTSS)" if fullscreen else "DWM Live"
+        else:
+            fps = 0.0
+            source = "Start RTSS"
+
+        frame_ms = round(1000.0 / fps, 1) if fps > 0.1 else 0.0
 
         snap = SystemTelemetry(
             cpu_percent=round(cpu, 1),
