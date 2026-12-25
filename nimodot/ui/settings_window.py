@@ -730,6 +730,7 @@ class SettingsWindow(QWidget):
         self.widget_switches: dict[str, ToggleSwitch] = {}
         defs = [
             ("clock", "Clock", "Crisp time, weekday accent & date"),
+            ("mond_clock", "Mond Stencil Clock", "Transparent Anurati-style geometric weekday, date & time"),
             ("focus_ring", "Focus Timer Ring", "Circular Pomodoro progress ring"),
             ("system_pulse", "System Graph", "Live CPU, GPU & RAM sparkline curves + network"),
             ("week_calendar", "Week Calendar", "7-day strip with active day highlight"),

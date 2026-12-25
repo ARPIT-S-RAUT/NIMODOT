@@ -83,6 +83,7 @@ class Database:
             # Ensure all built-in widgets exist cleanly (supports upgrades from v0.2 -> v0.3)
             defaults = [
                 WidgetConfig(id="w-clock", type="clock", enabled=True, left=34, top=72),
+                WidgetConfig(id="w-mond", type="mond_clock", enabled=False, left=520, top=110),
                 WidgetConfig(id="w-focus", type="focus_ring", enabled=True, left=306, top=72),
                 WidgetConfig(id="w-system", type="system_pulse", enabled=True, left=34, top=206),
                 WidgetConfig(id="w-calendar", type="week_calendar", enabled=True, left=306, top=196),

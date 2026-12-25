@@ -41,7 +41,7 @@ ThemeId = Literal[
 IslandStyle = Literal["floating_pill", "edge_notch", "glass_dock", "compact_bar"]
 NotchSize = Literal["compact", "standard", "wide"]
 CompanionMood = Literal["auto", "happy", "focused", "gaming", "chill", "sleepy"]
-WidgetType = Literal["clock", "system_pulse", "media_deck", "quick_note", "gaming_fps", "focus_ring", "week_calendar"]
+WidgetType = Literal["clock", "mond_clock", "system_pulse", "media_deck", "quick_note", "gaming_fps", "focus_ring", "week_calendar"]
 VisualizerTheme = Literal["bars", "wave", "mirror", "dots", "orbit"]
 TaskbarStyle = Literal["clear", "acrylic", "blur", "opaque", "normal"]
 

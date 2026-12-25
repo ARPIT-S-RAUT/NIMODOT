@@ -6,7 +6,7 @@ import datetime
 import time
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QAction, QColor, QFont, QPainter, QPainterPath, QPainterPathStroker, QPen
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -23,6 +23,284 @@ from ..services.media import MediaService
 from .controls import VectorIconButton
 from .glass import LiquidGlassPanel, build_pill_stylesheet
 from .island import FpsSparkline
+
+
+class MondClockWidget(QWidget):
+    """Exact Mond / Anurati-style transparent desktop clock drawn with crisp pure-vector stencil glyphs.
+
+    Zero external font files required — every uppercase weekday letter (MONDAY..SUNDAY) is rendered
+    as unified continuous QPainterPath geometry matching the Anurati reference (chunky beveled cuts,
+    seamless curves, open stencil gaps, and exact visual centering).
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._weekday = "FRIDAY"
+        self._date_str = "25 DECEMBER, 2026."
+        self._time_str = "- 23:37 -"
+        self.refresh()
+
+    def refresh(self, now: time.struct_time | None = None) -> None:
+        t = now or time.localtime()
+        self._weekday = time.strftime("%A", t).upper()
+        day_num = int(time.strftime("%d", t))
+        month_name = time.strftime("%B", t).upper()
+        year = time.strftime("%Y", t)
+        self._date_str = f"{day_num} {month_name}, {year}."
+        self._time_str = f"- {time.strftime('%H:%M', t)} -"
+        self.update()
+
+    @staticmethod
+    def _build_glyph_path(ch: str, x: float, y: float, w: float, h: float, sw: float) -> QPainterPath:
+        """Builds a single unified Anurati-style stencil glyph path inside (x, y, w, h)."""
+        out = QPainterPath()
+        out.setFillRule(Qt.FillRule.WindingFill)
+
+        def add_poly(pts: list[tuple[float, float]]) -> None:
+            sub = QPainterPath()
+            sub.moveTo(x + pts[0][0] * w, y + pts[0][1] * h)
+            for px, py in pts[1:]:
+                sub.lineTo(x + px * w, y + py * h)
+            sub.closeSubpath()
+            out.addPath(sub)
+
+        t = sw / max(1.0, h)   # stroke thickness ratio vs height
+        v = sw / max(1.0, w)   # stroke thickness ratio vs width
+        pad = sw * 0.5
+
+        if ch == "F":
+            # Compact Anurati F: beveled top bar + crisp mid bar connected to vertical left stem
+            add_poly([(0.0, 0.0), (0.98, 0.0), (0.98, t), (0.20, t)])
+            add_poly([(0.0, 0.38), (1.0, 0.38), (1.0, 0.38 + t), (v, 0.38 + t), (v, 1.0), (0.0, 1.0)])
+        elif ch == "R":
+            # Exact Anurati R: continuous beveled top bar -> right semicircular bowl -> diagonal leg (no left crossbar!)
+            # Compute bowl geometry so outer arc spans y=[0, 0.58*h] cleanly
+            bh = h * 0.58
+            r_out = bh * 0.5
+            r_in = max(1.0, r_out - sw)
+            cx = x + w - r_out
+            cy = y + r_out
+            # Top bar + outer semicircle + inner return as one seamless closed contour
+            bowl = QPainterPath()
+            bowl.moveTo(x, y)
+            bowl.lineTo(cx, y)
+            bowl.arcTo(QRectF(cx - r_out, y, r_out * 2, bh), 90, -180)
+            # Bottom of bowl extends slightly left to feed the diagonal leg smoothly
+            leg_join_x = x + w * 0.34
+            bowl.lineTo(leg_join_x, y + bh)
+            bowl.lineTo(leg_join_x, y + bh - sw)
+            bowl.lineTo(cx, y + bh - sw)
+            bowl.arcTo(QRectF(cx - r_in, y + sw, r_in * 2, bh - 2 * sw), -90, 180)
+            bowl.lineTo(x + w * 0.19, y + sw)
+            bowl.closeSubpath()
+            out.addPath(bowl)
+            # Crisp diagonal leg dropping from bottom-left of bowl to bottom-right with flat horizontal cut
+            add_poly([
+                (0.34, 0.58 - t),
+                (0.34 + v * 1.18, 0.58 - t),
+                (0.95, 1.0),
+                (0.95 - v * 1.18, 1.0),
+            ])
+        elif ch == "I":
+            # Chunky vertical bar with top-right (\) and bottom-right (/) beveled corners
+            add_poly([(0.0, 0.0), (1.0, 0.16), (1.0, 0.84), (0.0, 1.0)])
+        elif ch == "D":
+            # Seamless Anurati D: beveled top & bottom left ends flowing into a single semicircular right arc
+            r_out = h * 0.5
+            r_in = max(1.0, r_out - sw)
+            cx = x + w - r_out
+            dp = QPainterPath()
+            dp.moveTo(x, y)
+            dp.lineTo(cx, y)
+            dp.arcTo(QRectF(cx - r_out, y, r_out * 2, h), 90, -180)
+            dp.lineTo(x, y + h)
+            dp.lineTo(x + w * 0.19, y + h - sw)
+            dp.lineTo(cx, y + h - sw)
+            dp.arcTo(QRectF(cx - r_in, y + sw, r_in * 2, h - 2 * sw), -90, 180)
+            dp.lineTo(x + w * 0.19, y + sw)
+            dp.closeSubpath()
+            out.addPath(dp)
+        elif ch == "A":
+            # Iconic Anurati A: razor-sharp single apex, clean diagonal right arm stopping for stencil gap, slanted foot
+            s_w = v * 1.12
+            def rx(yy: float) -> float:
+                return 0.50 + 0.50 * yy
+            # Left leg starts at exact apex (0.50, 0.0) and stays cleanly inside the right slope
+            add_poly([(0.50, 0.0), (0.50, 0.0 + s_w * 0.90), (s_w, 1.0), (0.0, 1.0)])
+            # Right upper leg starts at exact apex (0.50, 0.0) down to y=0.66
+            add_poly([
+                (0.50, 0.0),
+                (rx(0.66), 0.66),
+                (rx(0.66) - s_w, 0.66),
+                (0.50 - s_w * 0.36, 0.14),
+            ])
+            # Disconnected bottom-right foot continuing the exact same slope from y=0.81 to y=1.0
+            add_poly([
+                (rx(0.81) - s_w, 0.81),
+                (rx(0.81), 0.81),
+                (rx(1.0), 1.0),
+                (rx(1.0) - s_w, 1.0),
+            ])
+        elif ch == "Y":
+            # Authentic Anurati Y: sweeping diagonal right-to-bottom-left stroke + short left arm meeting mid-stroke
+            add_poly([(1.0 - v * 1.18, 0.0), (1.0, 0.0), (0.28, 1.0), (0.28 - v * 1.18, 1.0)])
+            add_poly([(0.0, 0.0), (v * 1.18, 0.0), (0.56, 0.48), (0.43, 0.56)])
+        elif ch == "M":
+            # Bold geometric M with full-weight inner V (never pinched)
+            add_poly([(0.0, 1.0), (0.0, 0.0), (v, 0.0), (v, 1.0)])
+            add_poly([(1.0 - v, 1.0), (1.0 - v, 0.0), (1.0, 0.0), (1.0, 1.0)])
+            add_poly([(0.0, 0.0), (v * 1.18, 0.0), (0.50 + v * 0.52, 0.54), (0.50, 0.68), (0.50 - v * 0.52, 0.54)])
+            add_poly([(1.0 - v * 1.18, 0.0), (1.0, 0.0), (0.50 + v * 0.52, 0.54), (0.50, 0.68), (0.50 - v * 0.52, 0.54)])
+        elif ch == "O":
+            # Crisp hollow ring via QPainterPathStroker (immune to WindingFill!)
+            ring = QPainterPath()
+            ring.addEllipse(QRectF(x + pad, y + pad, max(2.0, w - sw), max(2.0, h - sw)))
+            stroker = QPainterPathStroker()
+            stroker.setWidth(sw)
+            out.addPath(stroker.createStroke(ring))
+        elif ch == "N":
+            add_poly([(0.0, 0.0), (v, 0.0), (v, 1.0), (0.0, 1.0)])
+            add_poly([(1.0 - v, 0.0), (1.0, 0.0), (1.0, 1.0), (1.0 - v, 1.0)])
+            add_poly([(0.02, 0.0), (0.02 + v * 1.16, 0.0), (0.98, 1.0), (0.98 - v * 1.16, 1.0)])
+        elif ch == "T":
+            # Top bar with slight beveled left edge + detached centered stem
+            add_poly([(0.0, 0.0), (1.0, 0.0), (1.0, t), (0.14, t)])
+            gap_t = min(0.20, t * 0.92)
+            add_poly([(0.50 - v * 0.50, t + gap_t), (0.50 + v * 0.50, t + gap_t), (0.50 + v * 0.50, 1.0), (0.50 - v * 0.50, 1.0)])
+        elif ch == "U":
+            # Seamless open U (continuous stroked path -> zero cracks)
+            sp = QPainterPath()
+            r = (w - sw) * 0.5
+            sp.moveTo(x + pad, y)
+            sp.lineTo(x + pad, y + h - pad - r)
+            sp.arcTo(QRectF(x + pad, y + h - pad - 2 * r, w - sw, r * 2), 180, 180)
+            sp.lineTo(x + w - pad, y)
+            stroker = QPainterPathStroker()
+            stroker.setWidth(sw)
+            stroker.setCapStyle(Qt.PenCapStyle.FlatCap)
+            stroker.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+            out.addPath(stroker.createStroke(sp))
+        elif ch == "E":
+            # Iconic stemless Anurati E (three crisp horizontal bars)
+            add_poly([(0.0, 0.0), (1.0, 0.0), (1.0, t), (0.16, t)])
+            add_poly([(0.0, 0.50 - t * 0.5), (0.86, 0.50 - t * 0.5), (0.86, 0.50 + t * 0.5), (0.0, 0.50 + t * 0.5)])
+            add_poly([(0.0, 1.0 - t), (1.0, 1.0 - t), (1.0, 1.0), (0.16, 1.0)])
+        elif ch == "S":
+            # Seamless continuous S stroked with QPainterPathStroker (zero cracks)
+            sp = QPainterPath()
+            r = max(4.0, (h - sw) * 0.25)
+            sp.moveTo(x + w - sw * 0.15, y + pad)
+            sp.lineTo(x + pad + r, y + pad)
+            sp.arcTo(QRectF(x + pad, y + pad, r * 2, r * 2), 90, 180)
+            sp.lineTo(x + w - pad - r, y + h * 0.5)
+            sp.arcTo(QRectF(x + w - pad - r * 2, y + h * 0.5, r * 2, r * 2), 90, -180)
+            sp.lineTo(x + sw * 0.15, y + h - pad)
+            stroker = QPainterPathStroker()
+            stroker.setWidth(sw)
+            stroker.setCapStyle(Qt.PenCapStyle.FlatCap)
+            stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            out.addPath(stroker.createStroke(sp))
+        elif ch == "W":
+            add_poly([(0.0, 0.0), (v * 0.98, 0.0), (0.28, 1.0), (0.17, 1.0)])
+            add_poly([(0.17, 1.0), (0.45, 0.30), (0.55, 0.30), (0.28, 1.0)])
+            add_poly([(0.45, 0.30), (0.55, 0.30), (0.83, 1.0), (0.72, 1.0)])
+            add_poly([(1.0 - v * 0.98, 0.0), (1.0, 0.0), (0.83, 1.0), (0.72, 1.0)])
+        elif ch == "H":
+            add_poly([(0.0, 0.0), (v, 0.0), (v, 1.0), (0.0, 1.0)])
+            add_poly([(1.0 - v, 0.0), (1.0, 0.0), (1.0, 1.0), (1.0 - v, 1.0)])
+            add_poly([(v + 0.12, 0.50 - t * 0.5), (1.0 - v - 0.12, 0.50 - t * 0.5), (1.0 - v - 0.12, 0.50 + t * 0.5), (v + 0.12, 0.50 + t * 0.5)])
+        else:
+            f = QFont("Segoe UI", max(12, int(h * 0.9)), QFont.Weight.Bold)
+            out.addText(x, y + h * 0.88, f, ch)
+
+        return out
+
+    @staticmethod
+    def _glyph_width_ratio(ch: str) -> float:
+        """Relative glyph width multiplier matching the Anurati reference proportions."""
+        return {
+            "I": 0.21,
+            "F": 0.88,
+            "R": 1.00,
+            "D": 1.02,
+            "A": 1.04,
+            "Y": 1.04,
+            "M": 1.18,
+            "W": 1.24,
+            "O": 1.04,
+            "N": 1.02,
+            "T": 0.94,
+            "U": 0.96,
+            "E": 0.90,
+            "S": 0.92,
+            "H": 0.98,
+        }.get(ch, 0.96)
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        w, h = float(self.width()), float(self.height())
+
+        word = self._weekday
+        n = len(word)
+        ch_h = 54.0
+        base_w = ch_h
+        spacing = 24.0 if n <= 6 else (18.0 if n <= 7 else (14.0 if n <= 8 else 11.0))
+        sw = ch_h * 0.172  # chunky Anurati stroke weight (~9.3px at 54px height)
+
+        ratios = [self._glyph_width_ratio(ch) for ch in word]
+        total_w = sum(r * base_w for r in ratios) + (n - 1) * spacing
+        if total_w > w - 24.0:
+            scale = (w - 24.0) / total_w
+            ch_h *= scale
+            base_w *= scale
+            spacing *= scale
+            sw *= scale
+            total_w = w - 24.0
+
+        x0 = (w - total_w) * 0.5
+        y0 = 10.0 + (54.0 - ch_h) * 0.5  # keep vertically balanced on long words
+
+        # Combine the entire word into one unified QPainterPath -> ZERO overlapping shadow seams!
+        word_path = QPainterPath()
+        word_path.setFillRule(Qt.FillRule.WindingFill)
+        cx = x0
+        for ch, ratio in zip(word, ratios):
+            cw = base_w * ratio
+            word_path.addPath(self._build_glyph_path(ch, cx, y0, cw, ch_h, sw))
+            cx += cw + spacing
+
+        # Clean soft drop shadow + pure crisp white fill
+        p.setPen(Qt.PenStyle.NoPen)
+        p.save()
+        p.translate(0.0, 2.0)
+        p.setBrush(QColor(0, 0, 0, 82))
+        p.drawPath(word_path.simplified())
+        p.restore()
+        p.setBrush(QColor(255, 255, 255, 250))
+        p.drawPath(word_path)
+
+        # Line 2: Tracked uppercase date with trailing period ("25 DECEMBER, 2026.")
+        f_date = QFont("Segoe UI", 16, QFont.Weight.Bold)
+        f_date.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2.4)
+        p.setFont(f_date)
+        dr = QRectF(0, 10.0 + 54.0 + 26.0, w, 30.0)
+        p.setPen(QColor(0, 0, 0, 95))
+        p.drawText(dr.translated(0, 1.5), Qt.AlignmentFlag.AlignCenter, self._date_str)
+        p.setPen(QColor(255, 255, 255, 248))
+        p.drawText(dr, Qt.AlignmentFlag.AlignCenter, self._date_str)
+
+        # Line 3: Centered dashed time ("- 23:37 -")
+        f_time = QFont("Segoe UI", 16, QFont.Weight.Bold)
+        f_time.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2.0)
+        p.setFont(f_time)
+        tr = QRectF(0, 10.0 + 54.0 + 62.0, w, 28.0)
+        p.setPen(QColor(0, 0, 0, 95))
+        p.drawText(tr.translated(0, 1.5), Qt.AlignmentFlag.AlignCenter, self._time_str)
+        p.setPen(QColor(255, 255, 255, 244))
+        p.drawText(tr, Qt.AlignmentFlag.AlignCenter, self._time_str)
 
 
 class MultiMetricGraphWidget(QWidget):
@@ -131,6 +409,7 @@ class DesktopWidgetWindow(QWidget):
 
         sizes = {
             "clock": (256, 118),
+            "mond_clock": (540, 174),
             "focus_ring": (256, 108),
             "system_pulse": (256, 134),
             "week_calendar": (278, 122),
@@ -144,28 +423,37 @@ class DesktopWidgetWindow(QWidget):
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        self.glass = LiquidGlassPanel(
-            self,
-            radius=20.0,
-            opacity=self._settings.glass_opacity,
-            theme_id=self._settings.theme,
-            enable_sheen=self._settings.enable_cursor_sheen,
-            enable_specular=self._settings.enable_specular_border,
-        )
-        outer.addWidget(self.glass)
+        if config.type == "mond_clock":
+            # Frameless transparent desktop typography (no glass card/border!)
+            self.glass = None  # type: ignore[assignment]
+            self.mond = MondClockWidget(self)
+            outer.addWidget(self.mond)
+            self._body = outer
+        else:
+            self.glass = LiquidGlassPanel(
+                self,
+                radius=20.0,
+                opacity=self._settings.glass_opacity,
+                theme_id=self._settings.theme,
+                enable_sheen=self._settings.enable_cursor_sheen,
+                enable_specular=self._settings.enable_specular_border,
+            )
+            outer.addWidget(self.glass)
 
-        self._body = QVBoxLayout(self.glass)
-        self._body.setContentsMargins(16, 14, 16, 12)
-        self._body.setSpacing(6)
-        self._build_content()
+            self._body = QVBoxLayout(self.glass)
+            self._body.setContentsMargins(16, 14, 16, 12)
+            self._body.setSpacing(6)
+            self._build_content()
 
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._on_tick)
-        if config.type in ("clock", "focus_ring"):
+        if config.type in ("clock", "mond_clock", "focus_ring"):
             self._timer.start()
             if config.type == "clock":
                 self._update_clock()
+            elif config.type == "mond_clock":
+                self.mond.refresh()
 
         self.apply_settings(self._settings)
 
@@ -337,13 +625,14 @@ class DesktopWidgetWindow(QWidget):
 
     def apply_settings(self, s: AppSettings) -> None:
         self._settings = s
-        self.setStyleSheet(build_pill_stylesheet(s.theme))
-        self.glass.apply_style(
-            theme_id=s.theme,
-            opacity=s.glass_opacity,
-            enable_sheen=s.enable_cursor_sheen,
-            enable_specular=s.enable_specular_border,
-        )
+        if self.glass is not None:
+            self.setStyleSheet(build_pill_stylesheet(s.theme))
+            self.glass.apply_style(
+                theme_id=s.theme,
+                opacity=s.glass_opacity,
+                enable_sheen=s.enable_cursor_sheen,
+                enable_specular=s.enable_specular_border,
+            )
         flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
         if self.config.type == "gaming_fps" and s.gaming_fps_overlay:
             flags |= Qt.WindowType.WindowStaysOnTopHint
@@ -357,6 +646,8 @@ class DesktopWidgetWindow(QWidget):
     def _on_tick(self) -> None:
         if self.config.type == "clock":
             self._update_clock()
+        elif self.config.type == "mond_clock":
+            self.mond.refresh()
         elif self.config.type == "focus_ring" and self._focus_running:
             if self._focus_left > 0:
                 self._focus_left -= 1
@@ -424,6 +715,8 @@ class DesktopWidgetWindow(QWidget):
 
     def contextMenuEvent(self, e) -> None:
         menu = QMenu(self)
+        if self.glass is None:
+            menu.setStyleSheet(build_pill_stylesheet(self._settings.theme))
         a_lock = QAction("Unlock Position" if self.config.locked else "Lock Position", self)
         a_lock.triggered.connect(lambda: self._flip_lock())
         a_hide = QAction("Hide Widget", self)
