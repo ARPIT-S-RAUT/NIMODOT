@@ -1,10 +1,11 @@
 """Optional MIT-licensed Intel PresentMon FPS engine (no RTSS/Afterburner required).
 
 Bundled inside NIMODOT-win-x64.exe (assets/tools/PresentMon.exe, ~980 KB).
-- If NIMODOT is already running elevated: streams CSV straight via stdout.
-- If NIMODOT is standard user (default): clicking 'Accurate FPS' launches ONLY
-  the Intel-signed PresentMon.exe with a single UAC prompt, writing rolling CSV
-  to %TEMP%\\nimodot_pm.csv which NIMODOT tails in real time without restarting.
+Streams CSV directly via --output_stdout (ZERO locked temp files, ZERO disk bloat!):
+- If NIMODOT is already elevated: spawns PresentMon.exe directly and reads stdout.
+- If NIMODOT is standard user (default): clicking 'Accurate FPS' launches an elevated
+  '--presentmon-bridge <port>' child that pipes PresentMon.exe --output_stdout over
+  127.0.0.1 back into NIMODOT in real time (closes automatically on Stop/Exit).
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import csv
 import ctypes
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -21,7 +23,7 @@ from collections import deque
 from pathlib import Path
 
 SESSION_NAME = "NIMODOT_PM"
-TEMP_CSV = Path(tempfile.gettempdir()) / "nimodot_pm.csv"
+LEGACY_TEMP_CSV = Path(tempfile.gettempdir()) / "nimodot_pm.csv"
 
 
 def is_admin() -> bool:
@@ -66,6 +68,8 @@ class PresentMonService:
         self._lock = threading.Lock()
         self._samples: dict[int, tuple[deque[float], str, float]] = {}
         self._proc: subprocess.Popen | None = None
+        self._srv_sock: socket.socket | None = None
+        self._conn_sock: socket.socket | None = None
         self._running = False
         self._thread: threading.Thread | None = None
         self._exe_path: Path | None = None
@@ -92,13 +96,21 @@ class PresentMonService:
         self._exe_path = exe
         self._running = True
 
+        # Clean up any legacy locked temp CSV left by earlier build
+        try:
+            if LEGACY_TEMP_CSV.exists():
+                LEGACY_TEMP_CSV.unlink()
+        except OSError:
+            pass
+
         if is_admin():
             try:
                 cmd = [
                     str(exe),
                     "--output_stdout",
                     "--stop_existing_session",
-                    "--session_name", SESSION_NAME,
+                    "--session_name",
+                    SESSION_NAME,
                     "--no_console_stats",
                 ]
                 self._proc = subprocess.Popen(
@@ -118,32 +130,50 @@ class PresentMonService:
                 self._status = f"Error: {exc}"
                 return False, self._status
 
-        # Standard user: elevate ONLY the signed Intel PresentMon.exe to stream CSV into %TEMP%
+        # Standard user: open ephemeral localhost TCP socket and elevate ONLY our tiny stdout bridge
         try:
-            if TEMP_CSV.exists():
-                try:
-                    TEMP_CSV.unlink()
-                except OSError:
-                    pass
-            args = (
-                f'--output_file "{TEMP_CSV}" '
-                f'--stop_existing_session '
-                f'--session_name {SESSION_NAME} '
-                f'--no_console_stats'
-            )
-            rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(exe), args, None, 0)
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+            srv.settimeout(12.0)
+            port = srv.getsockname()[1]
+            self._srv_sock = srv
+
+            if getattr(sys, "frozen", False):
+                target = sys.executable
+                params = f"--presentmon-bridge {port}"
+            else:
+                run_py = Path(__file__).resolve().parent.parent.parent / "run.py"
+                target = sys.executable
+                params = f'"{run_py}" --presentmon-bridge {port}'
+
+            rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", target, params, None, 0)
             if int(rc) <= 32:
+                self._close_sockets()
                 self._running = False
                 self._status = "UAC cancelled"
                 return False, "Admin prompt cancelled — using DWM/RTSS."
+
             self._status = "PresentMon starting…"
-            self._thread = threading.Thread(target=self._tail_csv, daemon=True, name="NIMODOT-PM-csv")
+            self._thread = threading.Thread(target=self._read_bridge_socket, daemon=True, name="NIMODOT-PM-bridge")
             self._thread.start()
             return True, self._status
         except Exception as exc:
+            self._close_sockets()
             self._running = False
             self._status = f"Error: {exc}"
             return False, self._status
+
+    def _close_sockets(self) -> None:
+        for s in (self._conn_sock, self._srv_sock):
+            if s is not None:
+                try:
+                    s.close()
+                except OSError:
+                    pass
+        self._conn_sock = None
+        self._srv_sock = None
 
     def _parse_header_indices(self, header: list[str]) -> tuple[int, int, int, int]:
         cols = {c.strip().lower(): i for i, c in enumerate(header)}
@@ -162,7 +192,7 @@ class PresentMonService:
         try:
             pid = int(row[i_pid])
             ft_ms = float(row[i_ft])
-            if (ft_ms <= 0 or ft_ms > 2000) and i_disp >= 0 and i_disp < len(row):
+            if (ft_ms <= 0 or ft_ms > 2000) and 0 <= i_disp < len(row):
                 ft_ms = float(row[i_disp])
             if ft_ms <= 0.1 or ft_ms > 2000:
                 return
@@ -181,66 +211,62 @@ class PresentMonService:
         except (ValueError, IndexError):
             pass
 
+    def _ingest_line(self, line: str, idx: tuple[int, int, int, int] | None) -> tuple[int, int, int, int] | None:
+        line = line.strip()
+        if not line:
+            return idx
+        try:
+            row = next(csv.reader([line]))
+        except Exception:
+            return idx
+        if idx is None:
+            low = [c.strip().lower() for c in row]
+            if "processid" in low and ("msbetweenpresents" in low or "frametime" in low):
+                return self._parse_header_indices(row)
+            return None
+        self._ingest_row(row, idx)
+        return idx
+
     def _read_stdout(self) -> None:
         proc = self._proc
         if not proc or not proc.stdout:
+            self._running = False
             return
         idx: tuple[int, int, int, int] | None = None
         for line in proc.stdout:
             if not self._running:
                 break
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                row = next(csv.reader([line]))
-            except Exception:
-                continue
-            if idx is None:
-                if "ProcessID" in row or "processid" in [c.lower() for c in row]:
-                    idx = self._parse_header_indices(row)
-                continue
-            self._ingest_row(row, idx)
+            idx = self._ingest_line(line, idx)
         self._running = False
+        self._status = "Off"
 
-    def _tail_csv(self) -> None:
-        # Wait up to 8s for elevated PresentMon to create the CSV
-        for _ in range(32):
-            if not self._running:
-                return
-            if TEMP_CSV.exists():
-                break
-            time.sleep(0.25)
-        if not TEMP_CSV.exists():
+    def _read_bridge_socket(self) -> None:
+        srv = self._srv_sock
+        if srv is None:
             self._running = False
-            self._status = "PresentMon did not start"
             return
-
-        self._status = "PresentMon active"
-        idx: tuple[int, int, int, int] | None = None
         try:
-            with open(TEMP_CSV, "r", encoding="utf-8", errors="ignore") as f:
-                while self._running:
-                    line = f.readline()
-                    if not line:
-                        time.sleep(0.05)
-                        continue
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        row = next(csv.reader([line]))
-                    except Exception:
-                        continue
-                    if idx is None:
-                        if "ProcessID" in row or "processid" in [c.lower() for c in row]:
-                            idx = self._parse_header_indices(row)
-                        continue
-                    self._ingest_row(row, idx)
+            conn, _addr = srv.accept()
+            conn.settimeout(None)
+            self._conn_sock = conn
+            self._status = "PresentMon active"
+            idx: tuple[int, int, int, int] | None = None
+            buf = b""
+            while self._running:
+                chunk = conn.recv(8192)
+                if not chunk:
+                    break
+                buf += chunk
+                while b"\n" in buf:
+                    raw, buf = buf.split(b"\n", 1)
+                    idx = self._ingest_line(raw.decode("utf-8", errors="ignore"), idx)
         except Exception:
             pass
         finally:
+            self._close_sockets()
             self._running = False
+            if self._status != "Off":
+                self._status = "Off"
 
     def get_fps(self, foreground_pid: int) -> tuple[float, str] | None:
         if not self._running:
@@ -271,6 +297,7 @@ class PresentMonService:
 
     def stop(self) -> None:
         self._running = False
+        self._close_sockets()
         if self._proc is not None:
             try:
                 self._proc.terminate()

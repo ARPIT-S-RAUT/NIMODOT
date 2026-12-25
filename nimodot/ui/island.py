@@ -1223,6 +1223,9 @@ class IslandContentWidget(QWidget):
         self.fps_big.setText(f"{fps_i} FPS")
         self.fps_meta.setText(f"{snap.frame_time_ms:.1f} ms · {snap.fps_source}")
         self.fps_spark.push(snap.fps_estimate, t.accent_hex if t.category == "Gaming" else "#F472B6")
+        if hasattr(self, "b_pm_toggle"):
+            pm_on = bool(getattr(getattr(self.monitor, "presentmon", None), "is_running", False))
+            self.b_pm_toggle.setText("Stop FPS" if pm_on else "Accurate FPS")
         self.g_cpu.setText(f"CPU {snap.cpu_percent:.0f}%")
         self.g_gpu.setText(f"GPU {snap.gpu_percent:.0f}%" if snap.gpu_percent is not None else f"{snap.refresh_hz}Hz")
         self.g_ram.setText(f"RAM {snap.ram_percent:.0f}%")
