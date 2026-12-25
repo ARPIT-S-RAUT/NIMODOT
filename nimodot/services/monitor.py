@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, QTimer
 
 from ..core.models import SystemTelemetry
 from . import audio, win32
+from .presentmon import PresentMonService
 
 _kernel32 = ctypes.windll.kernel32
 _user32 = ctypes.windll.user32
@@ -191,6 +192,7 @@ class SystemMonitorService(QObject):
         self._last_dwm_frame = _get_dwm_frame_count()
         self._last_dwm_ts = time.monotonic()
         self._sample_count = 0
+        self.presentmon = PresentMonService()
         self.latest = SystemTelemetry(refresh_hz=self._refresh_hz)
 
         # Warm up psutil CPU counter
@@ -253,8 +255,9 @@ class SystemMonitorService(QObject):
         except Exception:
             pass
 
-        # FPS telemetry: real RTSS hook first (exact offset 268), then real DWM frame delta
+        # FPS telemetry: RTSS (zero-admin) -> bundled PresentMon (no RTSS needed) -> live DWM frame delta
         rtss = _read_rtss_fps()
+        pm = self.presentmon.get_fps(_get_foreground_pid()) if self.presentmon.is_running else None
         fullscreen = win32.is_foreground_fullscreen(self._own_pid)
         mono_now = time.monotonic()
         cur_dwm_frame = _get_dwm_frame_count()
@@ -271,12 +274,14 @@ class SystemMonitorService(QObject):
         self._refresh_hz = win32.get_display_refresh_hz()
         if rtss is not None:
             fps, source = rtss
+        elif pm is not None:
+            fps, source = pm
         elif dwm_fps is not None:
             fps = min(float(self._refresh_hz), dwm_fps) if dwm_fps > 0 else 0.0
-            source = "DWM (start RTSS)" if fullscreen else "DWM Live"
+            source = "DWM (click Accurate FPS)" if fullscreen else "DWM Live"
         else:
             fps = 0.0
-            source = "Start RTSS"
+            source = "Click Accurate FPS"
 
         frame_ms = round(1000.0 / fps, 1) if fps > 0.1 else 0.0
 
@@ -328,5 +333,12 @@ class SystemMonitorService(QObject):
     def step_volume(self, delta: int) -> None:
         self.set_volume(self._volume + delta)
 
+    def toggle_presentmon(self) -> tuple[bool, str]:
+        if self.presentmon.is_running:
+            self.presentmon.stop()
+            return True, "Accurate FPS off"
+        return self.presentmon.start()
+
     def stop(self) -> None:
         self._timer.stop()
+        self.presentmon.stop()

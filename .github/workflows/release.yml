@@ -59,6 +59,20 @@ jobs:
           Get-Item NimodotTaskbarTAP.dll | Select-Object Name, Length
           Pop-Location
 
+      - name: Download Intel PresentMon 2.6.1 (MIT, SHA-256 verified)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "assets/tools" | Out-Null
+          $out = "assets/tools/PresentMon.exe"
+          Invoke-WebRequest -Uri "https://github.com/GameTechDev/PresentMon/releases/download/v2.6.1/PresentMon-2.6.1-x64.exe" -OutFile $out
+          $expected = "809C339627136CB618B1C702A330045614D90BED42A9A4C74F0D817D8142845A"
+          $actual = (Get-FileHash $out -Algorithm SHA256).Hash
+          if ($actual -ne $expected) {
+            Write-Error "PresentMon SHA-256 mismatch: expected $expected, got $actual"
+            exit 1
+          }
+          Get-Item $out | Select-Object Name, Length
+
       - name: Build single-file Windows EXE
         id: build
         shell: pwsh

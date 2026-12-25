@@ -994,13 +994,18 @@ class IslandContentWidget(QWidget):
         r.setContentsMargins(8, 6, 8, 4); r.setSpacing(14)
         left = QVBoxLayout(); left.setSpacing(3)
         tag = QLabel("FPS MONITOR"); tag.setProperty("role", "accent"); tag.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.Bold))
-        self.fps_big = QLabel("144 FPS"); self.fps_big.setFont(QFont("Segoe UI Variable Display", 20, QFont.Weight.Bold))
-        self.fps_meta = QLabel("6.9 ms · DWM Hz"); self.fps_meta.setProperty("role", "muted"); self.fps_meta.setFont(QFont("Segoe UI Variable Text", 8))
+        self.fps_big = QLabel("— FPS"); self.fps_big.setFont(QFont("Segoe UI Variable Display", 20, QFont.Weight.Bold))
+        self.fps_meta = QLabel("0.0 ms · DWM Live"); self.fps_meta.setProperty("role", "muted"); self.fps_meta.setFont(QFont("Segoe UI Variable Text", 8))
         sw_row = QHBoxLayout()
         self.sw_fps_notch = ToggleSwitch(self._settings.island_show_fps_pill); self.sw_fps_notch.setFixedSize(36, 20)
         self.sw_fps_notch.toggled.connect(self._on_fps_pill_toggled)
-        sw_lbl = QLabel("Show in notch"); sw_lbl.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.DemiBold)); sw_lbl.setStyleSheet("color: #C7CDD8;")
-        sw_row.addWidget(self.sw_fps_notch); sw_row.addWidget(sw_lbl); sw_row.addStretch(1)
+        sw_lbl = QLabel("Show in notch"); sw_lbl.setFont(QFont("Segoe UI Variable Text", 8, QFont.Weight.DemiBold)); sw_lbl.setProperty("role", "muted")
+        sw_row.addWidget(self.sw_fps_notch); sw_row.addWidget(sw_lbl); sw_row.addSpacing(8)
+        self.b_pm_toggle = QPushButton("Accurate FPS")
+        self.b_pm_toggle.setToolTip("Launch bundled Intel PresentMon (1 UAC prompt, no RTSS/Afterburner needed)")
+        self.b_pm_toggle.setStyleSheet("padding: 2px 8px; font-size: 9px; border-radius: 7px;")
+        self.b_pm_toggle.clicked.connect(self._on_toggle_presentmon)
+        sw_row.addWidget(self.b_pm_toggle); sw_row.addStretch(1)
         left.addWidget(tag); left.addWidget(self.fps_big); left.addWidget(self.fps_meta); left.addSpacing(4); left.addLayout(sw_row)
         r.addLayout(left)
         right = QVBoxLayout()
@@ -1126,6 +1131,14 @@ class IslandContentWidget(QWidget):
         self.fps_chip.setVisible(checked)
         self.db.save_settings(self._settings)
         self.settings_changed.emit(self._settings)
+
+    def _on_toggle_presentmon(self) -> None:
+        if not hasattr(self.monitor, "toggle_presentmon"):
+            return
+        ok, msg = self.monitor.toggle_presentmon()
+        active = bool(getattr(getattr(self.monitor, "presentmon", None), "is_running", False))
+        self.b_pm_toggle.setText("Stop FPS" if active else "Accurate FPS")
+        self.show_toast(msg if ok else msg[:26])
 
     def _select_tab(self, idx: int) -> None:
         self.stack.setCurrentIndex(idx)
