@@ -129,12 +129,14 @@ jobs:
             3. Hover or click the top **Dynamic Island** pill to expand it, drag desktop widgets anywhere, or double-click the **Nimo** tray icon for **Settings**
 
             ### Highlights
+            - **Mond Stencil Clock Desktop Widget** — frameless transparent Anurati/Mond-style clock with pure-vector geometric weekday stencil glyphs (`MONDAY`–`SUNDAY`, zero external fonts required), bold tracked date (`25 DECEMBER, 2026.`), centered dashed 24-hour time (`- 23:37 -`), adaptive sizing, and drag-to-place persistence (**Settings → Widgets → Mond Stencil Clock**)
+            - **Standalone Live Gaming FPS (`PresentMon 2.6.1`)** — bundled MIT-licensed Intel PresentMon streaming `--output_stdout` over a localhost TCP bridge (`RTSS` offset-268 → `PresentMon` → packed `DWM` frame deltas), eliminating the `ERROR_SHARING_VIOLATION` CSV lock with no separate install required
             - **Shell Styling Polish (`NimodotTaskbarTAP.dll`)** — added `IBorder` (`BackgroundBorder`, `AcrylicBorder`, `AcrylicOverlay`) support for **Icon Tray Overflow** & **Start Menu**, retry handling for **Quick Settings**, and fixed **Blur**, **Opaque**, and **Normal** taskbar modes on Windows 11 `26300` (no more blackout!)
             - **60 FPS Dynamic Island & Expanded Notch Makeover** — downward curtain reveal animation (zero DWM flicker), strict centered width cap with `ElidedLabel`, redesigned **Media** tab (70×70 cover art + glowing play button), **2×3 Capture/Apps grid**, **Clipboard History**, and live **mic/camera Privacy Dots**
             - **Real Core Audio Volume + 16-Wallpaper 1-Click Strip** — native Windows `IAudioEndpointVolume` slider paired with a crisp horizontal strip of 16 bundled wallpapers (`SystemParametersInfoW`)
-            - **31 Themes & Full Light-Theme Contrast** — added all **16 visual Design presets** (4×4 card grid) with dark/light adaptive text, icons, sliders, toggles, sidebar chrome, and seek bar across every light preset (`Paper`, `BRUTALIST`, `Prism Glass`, `Material`, `HARDWARE`, `Frutiger Aero`, `Retro 98`, `POCKET`, `Frosted Light`); removed unused Settings backdrop selector
+            - **31 Themes & Full Light-Theme Contrast** — added all **16 visual Design presets** (4×4 card grid) with dark/light adaptive text, icons, sliders, toggles, sidebar chrome, and seek bar across every light preset; removed unused Settings backdrop selector
             - **Nimo Bot (60 FPS)** — music bounce with floating `♪` notes + glowing **over-ear headphones & mini controller** in Game Mode
-            - **Live Wallpaper (`QVideoSink` + layered `Progman`)**, real GSMTC media sync with **5 visualizer themes**, **Gaming FPS HUD**, **7 OLED widgets**, and **FastAPI + SQLite** backend
+            - **Live Wallpaper (`QVideoSink` + layered `Progman`)**, real GSMTC media sync with **5 visualizer themes**, **8 desktop widgets**, and **FastAPI + SQLite** backend
 
             ### Integrity
             - **SHA-256:** `${{ steps.build.outputs.sha256 }}`

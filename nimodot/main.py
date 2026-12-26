@@ -220,7 +220,7 @@ def main() -> int:
         settings.first_run_completed = True
         db.save_settings(settings)
         tray.showMessage(
-            "NIMODOT v0.8.0 is live ✨",
+            "NIMODOT v0.8.1 is live ✨",
             "Hover the top notch for Nimo's hub, or double-click the tray icon for Settings.",
             tray.MessageIcon.NoIcon,
             3200,
