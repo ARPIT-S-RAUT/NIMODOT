@@ -218,6 +218,8 @@ class LocalApiServer:
                 host="127.0.0.1",
                 port=self.port,
                 log_level="warning",
+                log_config=None,
+                use_colors=False,
                 access_log=False,
             )
             self._server = uvicorn.Server(config)
